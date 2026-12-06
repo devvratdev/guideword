@@ -16,13 +16,13 @@ AI Management of Change for process plants: reviews every change against the pla
 
 - **Category:** Apps for Specialized Industries
 - **Bonus prize:** Best Agents. The Devpost form allows only **one** bonus per entry, so the saved draft (2026-12-07) selects *Best Agents - Rovo/Assignable agents*. The MCP write-up is included in the technology-requirement answer.
-- **Where things went in the Devpost form:** Story → *About the project*. Installation link → its own field (too long for *Try it out*, which allows 255 characters). Privacy policy URL → end of *Testing instructions* (the form has no field for it). Bonus write-ups → appended to *Explain how your project meets the main technology requirement*.
+- **Where things went in the Devpost form:** Story → *About the project*. Installation link → its own field (too long for *Try it out*, which allows 255 characters). Privacy policy URL (the public gist) → end of *Testing instructions* (the form has no field for it). Bonus write-ups → appended to *Explain how your project meets the main technology requirement*.
 
 ## Links
 
 - **Installation link (Jira + Confluence, production):**
   (see the installation link field on the Devpost submission)
-- **Privacy policy:** https://gist.github.com/devvratdev/0c1b2b9670e12a5ebeb6405663f1f195
+- **Privacy policy:** https://gist.github.com/devvratdev/0c1b2b9670e12a5ebeb6405663f1f195 (public GitHub Gist; source: `PRIVACY.md` in the app repo)
 - **Demo video (YouTube, public):** **[FILL after upload]**
 - **Built with:** Atlassian Forge (UI Kit, Node.js 24 runtime), Rovo agents / actions / skills / MCP, Jira workflow validators (Jira expressions), Jira and Confluence REST APIs, Forge KVS, JavaScript, Vitest
 
