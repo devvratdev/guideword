@@ -121,6 +121,8 @@ const PssrLozenge = ({ pssr }) => {
 
 const TempCell = ({ temporary }) => {
   if (!temporary) return <Text color="color.text.subtlest">Permanent</Text>;
+  // Closed MOC: the temporary change is finished, so it is never flagged overdue.
+  if (temporary.closed) return <Text color="color.text.subtlest">{temporary.expiry ? `Closed (was ${temporary.expiry})` : 'Closed'}</Text>;
   if (!temporary.expiry) return <Lozenge appearance="moved">No expiry date</Lozenge>;
   if (temporary.overdue) {
     return (
@@ -223,8 +225,8 @@ const App = () => {
           <Text>{`Plant Alpha, Unit 200 · every work item labelled moc in ${data.projectKey}`}</Text>
           {data.demoMode && (
             <Tooltip content="Demo mode is on: the requester may sign their own change. Turn it off in Guideword setup.">
-              <Lozenge appearance="new" isBold>
-                Demo mode
+              <Lozenge appearance="moved" isBold>
+                DEMO MODE
               </Lozenge>
             </Tooltip>
           )}
@@ -285,7 +287,7 @@ const App = () => {
           </Inline>
 
           <DynamicTable
-            caption="MOC Register"
+            caption="All MOCs"
             head={HEAD}
             rows={rows.map(toTableRow)}
             rowsPerPage={25}

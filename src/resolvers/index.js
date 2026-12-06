@@ -22,7 +22,11 @@ import { runTemporaryCheck } from '../triggers/watchdog';
 /**
  * Resolvers for the "Guideword setup" admin page.
  * Identity always comes from Forge (asUser calls / invocation context), never from payloads.
- * Every write checks that the caller is a Jira administrator on the backend.
+ *
+ * ONE resolver function serves the setup page, the issue panel and the MOC Register, so any
+ * module could call any key below. That is why every setup resolver except getHealth checks on
+ * the backend that the caller is a Jira administrator — reads too (listSpaces runs as the app and
+ * would otherwise show Confluence space names to any Jira user).
  */
 const resolver = new Resolver();
 
@@ -41,17 +45,25 @@ const NOT_ADMIN = {
   error: 'Only Jira administrators can change Guideword setup.',
 };
 
-/** Wraps a write resolver with the backend admin check and a uniform error shape. */
-const adminOnly = (fn) => async (req) => {
+const CRASHED = { ok: false, error: 'Something went wrong. Reload the page; if it happens again, check the Guideword app logs.' };
+
+/** Never throws to the UI: uniform error shape and one log line. */
+const safe = (name, fn) => async (req) => {
   try {
-    const { admin } = await isJiraAdmin();
-    if (!admin) return NOT_ADMIN;
     return await fn(req);
   } catch (err) {
-    console.error(`Setup resolver error: ${err?.message}`);
-    return { ok: false, error: 'Something went wrong. Check forge logs for details.' };
+    console.error(`Setup resolver ${name} error: ${err?.message}`);
+    return CRASHED;
   }
 };
+
+/** Backend admin check (Jira global permission ADMINISTER) + safe(). */
+const adminOnly = (name, fn) =>
+  safe(name, async (req) => {
+    const { admin } = await isJiraAdmin();
+    if (!admin) return NOT_ADMIN;
+    return fn(req);
+  });
 
 async function fetchProjects() {
   const projects = [];
@@ -101,13 +113,18 @@ async function fetchSpaces() {
 // ---------------------------------------------------------------------------
 
 /** Server-side health checks (Rovo is checked in the browser with rovo.isEnabled()). */
-resolver.define('getHealth', async () => {
+resolver.define('getHealth', safe('getHealth', async () => {
   const [me, conf, perm] = await Promise.all([
     jiraAsUser(route`/rest/api/3/myself`),
     confluenceAsApp(route`/wiki/api/v2/spaces?limit=1`),
     isJiraAdmin(),
   ]);
-  const siteUrl = me.ok && me.body?.self ? new URL(me.body.self).origin : null;
+  let siteUrl = null;
+  try {
+    siteUrl = me.ok && me.body?.self ? new URL(me.body.self).origin : null;
+  } catch {
+    siteUrl = null;
+  }
   const checks = [
     {
       id: 'jira',
@@ -133,10 +150,10 @@ resolver.define('getHealth', async () => {
   ];
   console.log(`Health: ${checks.map((c) => `${c.id}=${c.ok ? 'ok' : 'FAIL'}`).join(', ')}`);
   return { ok: true, checks, siteUrl };
-});
+}));
 
-/** Everything the setup page needs on load (except health and the dropdown lists). */
-resolver.define('getSettings', async () => {
+/** Everything the setup page needs on load (except health and the dropdown lists). Admin only. */
+resolver.define('getSettings', adminOnly('getSettings', async () => {
   const [targets, demoMode, roleMap, demo] = await Promise.all([
     getTargets(),
     getDemoMode(),
@@ -151,11 +168,11 @@ resolver.define('getSettings', async () => {
     roles: ROLES.map((r) => ({ key: r, label: ROLE_LABELS[r] })),
     demo,
   };
-});
+}));
 
-resolver.define('listProjects', async () => fetchProjects());
-resolver.define('listSpaces', async () => fetchSpaces());
-resolver.define('getDemoStatus', async () => ({ ok: true, ...(await getDemoStatus()) }));
+resolver.define('listProjects', adminOnly('listProjects', async () => fetchProjects()));
+resolver.define('listSpaces', adminOnly('listSpaces', async () => fetchSpaces()));
+resolver.define('getDemoStatus', adminOnly('getDemoStatus', async () => ({ ok: true, ...(await getDemoStatus()) })));
 
 // ---------------------------------------------------------------------------
 // Write resolvers (admin only)
@@ -167,35 +184,37 @@ resolver.define('getDemoStatus', async () => ({ ok: true, ...(await getDemoStatu
  */
 resolver.define(
   'saveTargets',
-  adminOnly(async ({ payload }) => {
+  adminOnly('saveTargets', async ({ payload }) => {
     const projectKey = String(payload?.projectKey ?? '');
     const spaceId = String(payload?.spaceId ?? '');
     const [projects, spaces] = await Promise.all([fetchProjects(), fetchSpaces()]);
     if (!projects.ok) return { ok: false, error: `Could not read Jira projects (${projects.error}).` };
-    if (!spaces.ok) return { ok: false, error: `Could not read Confluence spaces (${spaces.error}).` };
+    // Confluence is optional (app.compatibility): with no space chosen and Confluence unreachable,
+    // the project is saved alone. A chosen space must still exist.
+    if (!spaces.ok && spaceId) return { ok: false, error: `Could not read Confluence spaces (${spaces.error}).` };
     const project = projects.projects.find((p) => p.key === projectKey);
-    const space = spaces.spaces.find((s) => s.id === spaceId);
+    const space = spaces.ok ? spaces.spaces.find((s) => s.id === spaceId) ?? null : null;
     if (!project) return { ok: false, error: 'Choose a Jira project from the list.' };
-    if (!space) return { ok: false, error: 'Choose a Confluence space from the list.' };
+    if (!space && spaces.ok) return { ok: false, error: 'Choose a Confluence space from the list.' };
     const targets = {
       projectId: project.id,
       projectKey: project.key,
       projectName: project.name,
       projectStyle: project.style,
-      spaceId: space.id,
-      spaceKey: space.key,
-      spaceName: space.name,
+      spaceId: space?.id ?? null,
+      spaceKey: space?.key ?? null,
+      spaceName: space?.name ?? null,
       savedAt: new Date().toISOString(),
     };
     await setTargets(targets);
-    console.log(`Targets saved: project ${project.key} (${project.style}), space ${space.key}`);
+    console.log(`Targets saved: project ${project.key} (${project.style}), space ${space?.key ?? 'none'}`);
     return { ok: true, targets };
   })
 );
 
 resolver.define(
   'setDemoMode',
-  adminOnly(async ({ payload }) => {
+  adminOnly('setDemoMode', async ({ payload }) => {
     const enabled = payload?.enabled === true;
     await setDemoMode(enabled);
     console.log(`Demo mode set to ${enabled}`);
@@ -205,15 +224,15 @@ resolver.define(
 
 resolver.define(
   'saveRoleMap',
-  adminOnly(async ({ payload }) => {
+  adminOnly('saveRoleMap', async ({ payload }) => {
     const roleMap = await setRoleMap(payload?.roleMap);
     console.log(`Role map saved: ${ROLES.map((r) => `${r}=${roleMap[r] ? 'set' : 'empty'}`).join(', ')}`);
     return { ok: true, roleMap };
   })
 );
 
-resolver.define('loadDemoNext', adminOnly(async () => loadNext()));
-resolver.define('resetDemoNext', adminOnly(async () => resetNext()));
+resolver.define('loadDemoNext', adminOnly('loadDemoNext', async () => loadNext()));
+resolver.define('resetDemoNext', adminOnly('resetDemoNext', async () => resetNext()));
 
 // ---------------------------------------------------------------------------
 // Diagnostics (admin only, read only): context engine + rule floor on one work item
@@ -221,7 +240,7 @@ resolver.define('resetDemoNext', adminOnly(async () => resetNext()));
 
 resolver.define(
   'runContextCheck',
-  adminOnly(async ({ payload }) => {
+  adminOnly('runContextCheck', async ({ payload }) => {
     const ctx = await gatherContext(payload?.issueKey);
     if (!ctx.ok) return { ok: false, error: ctx.error, warnings: ctx.warnings ?? [] };
     const floor = ruleFloor({
@@ -234,14 +253,11 @@ resolver.define(
     const pssr = pssrTemplate(ctx.intake.changeType, ctx.tags, {
       reliefBasis: ctx.pages.some((p) => p.labels.includes('relief-basis')),
     });
+    // Counts only: page titles and floor reasons are content, not needed in logs.
     console.log(
-      `Context check ${ctx.issueKey}: tags=[${ctx.tags.join(', ')}] pages=[${ctx.pages
-        .map((p) => p.title)
-        .join(' | ')}] procedure=${ctx.mocProcedure ? 'yes' : 'no'} related=[${ctx.relatedMocs
-        .map((r) => r.key)
-        .join(', ')}] floor=${floor.floor} reasons=[${floor.reasons.join(' | ')}] bytes=${ctx.stats.bytes} ms=${
-        ctx.stats.ms
-      } warnings=${ctx.warnings.length}`
+      `Context check ${ctx.issueKey}: tags=${ctx.tags.length} pages=${ctx.pages.length} procedure=${ctx.mocProcedure ? 'yes' : 'no'} related=${
+        ctx.relatedMocs.length
+      } floor=${floor.floor} bytes=${ctx.stats.bytes} ms=${ctx.stats.ms} warnings=${ctx.warnings.length}`
     );
     return {
       ok: true,
@@ -264,7 +280,7 @@ resolver.define(
 // which runs as the app; idempotent: at most one overdue comment per MOC per day.
 resolver.define(
   'runTemporaryCheckNow',
-  adminOnly(async () => {
+  adminOnly('runTemporaryCheckNow', async () => {
     const r = await runTemporaryCheck({ trigger: 'manual' });
     return { ok: r.ok, result: r, error: r.ok ? null : r.errors[0] };
   })

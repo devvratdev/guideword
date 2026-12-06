@@ -10,6 +10,9 @@
  *   - temporaryExpiry: copied to the top level when only intake.temporaryExpiry exists, so the
  *     JQL alias guidewordTempExpiry (jira:entityProperty, path temporaryExpiry) can find it.
  * Every other field is left untouched.
+ *
+ * CLOSED MOCs (Jira status category 'done') are never overdue: the change is finished, so no
+ * reminder is posted and an earlier overdue flag is cleared. Reopening the MOC makes it count again.
  */
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -27,28 +30,36 @@ export function parseDay(s) {
   return s;
 }
 
+/** True for Jira's 'done' status category (Done, Closed, Cancelled … in any workflow). */
+export const isClosedCategory = (categoryKey) => categoryKey === 'done';
+
 export const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / MS_PER_DAY);
 
-/** { temporary, expiry, overdue, daysOverdue } for a property value. */
-export function temporaryStatus(property, today = isoDay()) {
+/**
+ * { temporary, expiry, closed, overdue, daysOverdue } for a property value.
+ * closed: the MOC's Jira status category is 'done' → never overdue.
+ */
+export function temporaryStatus(property, today = isoDay(), { closed = false } = {}) {
   const p = obj(property) ?? {};
   const intake = obj(p.intake) ?? {};
   const temporary = intake.temporary === true || intake.changeType === 'TEMPORARY';
   const expiry = parseDay(intake.temporaryExpiry) ?? parseDay(p.temporaryExpiry);
-  const overdue = temporary && expiry != null && expiry < today;
-  return { temporary, expiry, overdue, daysOverdue: overdue ? daysBetween(expiry, today) : 0 };
+  const isClosed = closed === true;
+  const overdue = temporary && !isClosed && expiry != null && expiry < today;
+  return { temporary, expiry, closed: isClosed, overdue, daysOverdue: overdue ? daysBetween(expiry, today) : 0 };
 }
 
 /**
- * planWatchdog(property, today) → { changed, next, notify, status }
+ * planWatchdog(property, today, { closed }) → { changed, next, notify, status }
  *   changed — the property must be written
  *   next    — the new property value (same object shape, only watchdog fields touched)
  *   notify  — post the overdue comment today (lastNotified was not today)
+ *   closed  — the MOC is in Jira status category 'done': no reminder, overdue flag cleared
  */
-export function planWatchdog(property, today = isoDay()) {
+export function planWatchdog(property, today = isoDay(), { closed = false } = {}) {
   const prev = obj(property);
-  if (!prev) return { changed: false, next: null, notify: false, status: temporaryStatus(null, today) };
-  const status = temporaryStatus(prev, today);
+  if (!prev) return { changed: false, next: null, notify: false, status: temporaryStatus(null, today, { closed }) };
+  const status = temporaryStatus(prev, today, { closed });
   const next = { ...prev };
 
   // Index backfill: top-level temporaryExpiry mirrors the intake (JQL guidewordTempExpiry).
@@ -63,7 +74,7 @@ export function planWatchdog(property, today = isoDay()) {
       next.lastNotified = today;
     }
   } else if (prev.overdue === true || prev.overdueSince != null) {
-    // Expiry extended, temporary flag cleared or bad data → no longer overdue.
+    // MOC closed, expiry extended, temporary flag cleared or bad data → no longer overdue.
     next.overdue = false;
     delete next.overdueSince;
   }

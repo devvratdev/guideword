@@ -52,6 +52,7 @@ async function searchProjectMocs(projectKey) {
         summary: f.summary ?? '',
         labels: Array.isArray(f.labels) ? f.labels : [],
         statusName: f.status?.name ?? null,
+        statusCategory: f.status?.statusCategory?.key ?? null,
         subtasks: (Array.isArray(f.subtasks) ? f.subtasks : []).map((s) => ({
           key: s.key,
           category: s.fields?.status?.statusCategory?.key ?? null,

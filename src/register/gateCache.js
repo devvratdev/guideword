@@ -54,6 +54,7 @@ export async function bulkFetchSubtasks(keys, requester) {
     chunks.map((c) =>
       requester(route`/rest/api/3/issue/bulkfetch`, {
         method: 'POST',
+        readOnly: true,
         body: JSON.stringify({ issueIdsOrKeys: c, fields: ['labels', 'status'] }),
       })
     )

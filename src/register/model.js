@@ -1,5 +1,5 @@
 import { authorizationResult, PSSR_LABEL } from '../engine/gate';
-import { isoDay, temporaryStatus } from '../engine/watchdog';
+import { isClosedCategory, isoDay, temporaryStatus } from '../engine/watchdog';
 
 /**
  * MOC Register model (pure). Turns JQL rows + cached PSSR summaries into table rows and KPIs.
@@ -61,7 +61,8 @@ export function cacheIsStale(cache, liveSubtaskKeys) {
 
 /**
  * One table row.
- * issue: { key, summary, labels[], statusName, subtasks: [{ key, category }], property }
+ * issue: { key, summary, labels[], statusName, statusCategory, subtasks: [{ key, category }], property }
+ * A closed MOC (status category 'done') is never shown as an overdue temporary change.
  */
 export function buildRow(issue, cache, { today = isoDay(), siteUrl = '' } = {}) {
   const p = obj(issue.property);
@@ -87,7 +88,8 @@ export function buildRow(issue, cache, { today = isoDay(), siteUrl = '' } = {}) 
   else if (pssrOpen.length > 0) gateStatus = GATE_STATUS.PSSR_OPEN;
   else gateStatus = GATE_STATUS.READY;
 
-  const temp = temporaryStatus(p, today);
+  const closed = isClosedCategory(issue.statusCategory);
+  const temp = temporaryStatus(p, today, { closed });
   const riskLevel = review && RISK_ORDER.includes(p.riskLevel) ? p.riskLevel : null;
 
   return {
@@ -102,7 +104,12 @@ export function buildRow(issue, cache, { today = isoDay(), siteUrl = '' } = {}) 
     pssr: { total: pssrLive.length, done: pssrLive.length - pssrOpen.length, open: pssrOpen, passes: pssrOpen.length === 0 },
     signOffs: { signed, required: required.length },
     temporary: temp.temporary
-      ? { expiry: temp.expiry, overdue: temp.overdue || (p?.overdue === true && temp.expiry == null), daysOverdue: temp.daysOverdue }
+      ? {
+          expiry: temp.expiry,
+          closed,
+          overdue: temp.overdue || (!closed && p?.overdue === true && temp.expiry == null),
+          daysOverdue: temp.daysOverdue,
+        }
       : null,
   };
 }

@@ -30,10 +30,10 @@ export async function writeProperty(issueKey, value) {
  * Subtasks of an issue with labels and status category. Keys come from the issue itself
  * (database, no search-index lag), details from POST /rest/api/3/issue/bulkfetch.
  * `requester` defaults to jiraAsUser; the product-event trigger passes jiraAsApp (no user).
- * → { ok, parent: { id, key, projectId, projectKey, isSubtask, labels }, subtasks: [{ key, summary, labels, status }] }
+ * → { ok, parent: { id, key, projectId, projectKey, isSubtask, labels, statusCategory }, subtasks: [{ key, summary, labels, status }] }
  */
 export async function readIssueWithSubtasks(issueKey, requester = jiraAsUser) {
-  const res = await requester(route`/rest/api/3/issue/${issueKey}?fields=subtasks,project,issuetype,labels,summary`);
+  const res = await requester(route`/rest/api/3/issue/${issueKey}?fields=subtasks,project,issuetype,labels,summary,status`);
   if (!res.ok || !res.body?.fields) {
     return {
       ok: false,
@@ -53,6 +53,7 @@ export async function readIssueWithSubtasks(issueKey, requester = jiraAsUser) {
     projectKey: f.project?.key ?? issueKey.split('-')[0],
     isSubtask: f.issuetype?.subtask === true,
     labels: Array.isArray(f.labels) ? f.labels : [],
+    statusCategory: f.status?.statusCategory?.key ?? null,
     site: (() => {
       try {
         return new URL(res.body.self).origin;
@@ -68,6 +69,7 @@ export async function readIssueWithSubtasks(issueKey, requester = jiraAsUser) {
   for (let i = 0; i < keys.length; i += 100) {
     const bulk = await requester(route`/rest/api/3/issue/bulkfetch`, {
       method: 'POST',
+      readOnly: true,
       body: JSON.stringify({ issueIdsOrKeys: keys.slice(i, i + 100), fields: ['summary', 'labels', 'status'] }),
     });
     if (!bulk.ok) return { ok: false, status: bulk.status, error: `Could not read the subtasks of ${issueKey} (${describeError(bulk)}).` };

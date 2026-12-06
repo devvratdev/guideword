@@ -297,6 +297,29 @@ describe('applyIntake', () => {
   });
 });
 
+describe('requester pinned at MOC creation (B7 hardening)', () => {
+  it('initialProperty pins the reporter once and never replaces it', () => {
+    expect(initialProperty(null, ['TIC-206'], 'req-1')).toMatchObject({ requesterId: 'req-1' });
+    expect(initialProperty({ requesterId: 'req-1', intake: { changeType: 'SETPOINT' } }, [], 'someone-else').requesterId).toBe('req-1');
+    expect(initialProperty({ intake: { changeType: 'SETPOINT' } }, [], 'req-2').requesterId).toBe('req-2');
+    expect(initialProperty(null, [], null)).not.toHaveProperty('requesterId');
+  });
+  it('changing the Reporter field does not let the original requester sign', () => {
+    const r = sign({
+      property: reviewed({ requesterId: EHS }),
+      accountId: EHS,
+      requesterId: 'new-reporter',
+    });
+    expect(r).toMatchObject({ ok: false, code: 'SELF_APPROVAL' });
+  });
+  it('demo mode still lifts the self-approval rule', () => {
+    expect(sign({ property: reviewed({ requesterId: EHS }), accountId: EHS, demoMode: true })).toEqual({ ok: true });
+  });
+  it('a missing review stamp (null) counts as stale', () => {
+    expect(sign({ seenReviewedAt: null })).toMatchObject({ ok: false, code: 'STALE' });
+  });
+});
+
 describe('initialProperty / intakeComplete / detectTags', () => {
   it('starts the intake with detected tags and never overwrites an existing intake', () => {
     expect(initialProperty(null, ['TIC-206'])).toEqual({
@@ -333,9 +356,19 @@ describe('temporaryInfo', () => {
     expect(temporaryInfo({ changeType: 'TEMPORARY', temporary: true, temporaryExpiry: '2026-12-01' }, null, TODAY)).toEqual({
       expiry: '2026-12-01',
       daysLeft: -5,
+      closed: false,
       overdue: true,
       missingExpiry: false,
     });
+  });
+
+  it('closed MOC (status category done): never overdue, no missing-expiry warning', () => {
+    expect(temporaryInfo({ temporary: true, temporaryExpiry: '2026-12-01' }, null, TODAY, true)).toMatchObject({ closed: true, overdue: false });
+    expect(temporaryInfo({ temporary: true }, null, TODAY, true)).toMatchObject({ closed: true, missingExpiry: false });
+    const p = { schemaVersion: 1, intake: { changeType: 'TEMPORARY', equipmentTags: ['FCV-207'], temporary: true, temporaryExpiry: '2026-12-01' } };
+    const issue = (statusCategory) => ({ key: 'GWS-8', summary: 'Temporary bypass of FCV-207', labels: ['moc'], projectKey: 'GWS', statusCategory });
+    expect(buildPanelState({ issue: issue('done'), property: p, today: TODAY }).temporary).toMatchObject({ closed: true, overdue: false });
+    expect(buildPanelState({ issue: issue('indeterminate'), property: p, today: TODAY }).temporary).toMatchObject({ closed: false, overdue: true });
   });
 
   it('counts days left and handles missing expiry and permanent changes', () => {

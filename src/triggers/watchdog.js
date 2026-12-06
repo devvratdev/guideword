@@ -1,12 +1,13 @@
 import { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { describeError, jiraAsApp } from '../lib/http';
-import { buildOverdueComment, isoDay, planWatchdog } from '../engine/watchdog';
+import { buildOverdueComment, isClosedCategory, isoDay, planWatchdog } from '../engine/watchdog';
 
 /**
  * Temporary-change watchdog (runtime). Runs AS THE APP: scheduled triggers have no user.
  *   1. JQL: every work item labelled moc, with the 'guideword' property (GET /rest/api/3/search/jql).
- *   2. planWatchdog() per item; only items that change are written.
+ *   2. planWatchdog() per item; only items that change are written. MOCs in status category
+ *      'done' (closed / completed) get no reminder and an old overdue flag is cleared.
  *   3. Right before writing, the property is re-read so a concurrent sign-off is not lost.
  *   4. Overdue comment at most once per day per MOC: lastNotified in the property AND an atomic
  *      KVS claim (keyPolicy FAIL_IF_EXISTS, 2-day TTL) so duplicate trigger invocations cannot
@@ -26,14 +27,18 @@ async function searchMocs() {
     const jql = 'labels = moc ORDER BY key ASC';
     const res = token
       ? await jiraAsApp(
-          route`/rest/api/3/search/jql?jql=${jql}&fields=summary,labels&properties=${PROPERTY_KEY}&maxResults=${String(PAGE_SIZE)}&nextPageToken=${token}`
+          route`/rest/api/3/search/jql?jql=${jql}&fields=status&properties=${PROPERTY_KEY}&maxResults=${String(PAGE_SIZE)}&nextPageToken=${token}`
         )
       : await jiraAsApp(
-          route`/rest/api/3/search/jql?jql=${jql}&fields=summary,labels&properties=${PROPERTY_KEY}&maxResults=${String(PAGE_SIZE)}`
+          route`/rest/api/3/search/jql?jql=${jql}&fields=status&properties=${PROPERTY_KEY}&maxResults=${String(PAGE_SIZE)}`
         );
     if (!res.ok) return { ok: false, error: `MOC search failed (${describeError(res)})`, items };
     for (const it of res.body?.issues ?? []) {
-      items.push({ key: it.key, property: it.properties?.[PROPERTY_KEY] ?? null });
+      items.push({
+        key: it.key,
+        closed: isClosedCategory(it.fields?.status?.statusCategory?.key),
+        property: it.properties?.[PROPERTY_KEY] ?? null,
+      });
     }
     token = res.body?.nextPageToken;
     if (!token) break;
@@ -67,12 +72,23 @@ export async function runTemporaryCheck({ now = new Date(), trigger = 'scheduled
   const started = Date.now();
   const today = isoDay(now);
   const found = await searchMocs();
-  const summary = { ok: found.ok, today, checked: found.items.length, temporary: 0, overdue: [], commentsPosted: [], cleared: [], errors: [] };
+  const summary = {
+    ok: found.ok,
+    today,
+    checked: found.items.length,
+    temporary: 0,
+    closedSkipped: [],
+    overdue: [],
+    commentsPosted: [],
+    cleared: [],
+    errors: [],
+  };
   if (!found.ok) summary.errors.push(found.error);
 
   for (const item of found.items) {
-    const first = planWatchdog(item.property, today);
+    const first = planWatchdog(item.property, today, { closed: item.closed });
     if (first.status.temporary) summary.temporary += 1;
+    if (first.status.temporary && item.closed) summary.closedSkipped.push(item.key);
     if (first.status.overdue) summary.overdue.push(item.key);
     if (!first.changed) continue;
 
@@ -82,7 +98,7 @@ export async function runTemporaryCheck({ now = new Date(), trigger = 'scheduled
       summary.errors.push(`${item.key}: read failed (${fresh.error})`);
       continue;
     }
-    const plan = planWatchdog(fresh.value, today);
+    const plan = planWatchdog(fresh.value, today, { closed: item.closed });
     if (!plan.changed) continue;
     let notify = plan.notify;
     if (notify) notify = await claimNotification(item.key, today);
@@ -108,7 +124,7 @@ export async function runTemporaryCheck({ now = new Date(), trigger = 'scheduled
   }
 
   console.log(
-    `Watchdog (${trigger}) ${today}: checked=${summary.checked} temporary=${summary.temporary} overdue=[${summary.overdue.join(', ')}] comments=[${summary.commentsPosted.join(
+    `Watchdog (${trigger}) ${today}: checked=${summary.checked} temporary=${summary.temporary} closed=[${summary.closedSkipped.join(', ')}] overdue=[${summary.overdue.join(', ')}] comments=[${summary.commentsPosted.join(
       ', '
     )}] cleared=[${summary.cleared.join(', ')}] errors=${summary.errors.length} ms=${Date.now() - started}`
   );

@@ -1,4 +1,5 @@
 import { computeGate } from '../engine/gate';
+import { isClosedCategory, isoDay, temporaryStatus } from '../engine/watchdog';
 import { readIssueWithSubtasks, readProperty } from './jira';
 import { roleName } from './reviewModel';
 import { MISSING_KEY, fail, resolveIssueKey } from './shared';
@@ -22,8 +23,8 @@ export const getGateStatusHandler = async (payload) => {
     .filter((s) => s.labels.includes('pssr'))
     .map((s) => ({ key: s.key, title: s.summary, status: s.statusName, done: s.status?.category?.key === 'done' }));
 
-  const today = new Date().toISOString().slice(0, 10);
-  const expiry = typeof p?.temporaryExpiry === 'string' ? p.temporaryExpiry : p?.intake?.temporaryExpiry ?? null;
+  // Same rule as the watchdog and the register: a closed MOC is never overdue.
+  const temp = temporaryStatus(p, isoDay(), { closed: isClosedCategory(issue.parent.statusCategory) });
 
   return {
     ok: true,
@@ -45,7 +46,7 @@ export const getGateStatusHandler = async (payload) => {
       total: gate.pssrTotal,
       items: pssrItems,
     },
-    temporary: expiry ? { expiry, overdue: expiry < today } : null,
+    temporary: temp.temporary ? { expiry: temp.expiry, closed: temp.closed, overdue: temp.overdue, daysOverdue: temp.daysOverdue } : null,
     blockers: gate.blockers,
     note: 'Only people can sign off, in the Guideword panel. The gates are enforced by Jira workflow validators.',
     logNote: `auth=${gate.authorizationReady} pssr=${gate.pssrDone}/${gate.pssrTotal}`,

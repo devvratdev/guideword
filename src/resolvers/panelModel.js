@@ -20,16 +20,6 @@ export const MOC_LABEL = 'moc';
 export const MAX_INTAKE_TAGS = 20;
 export const TEMPORARY_MAX_DAYS = 30;
 
-/** Panel change types. Stored values are the engine values (rules.js CHANGE_TYPES). */
-export const CHANGE_TYPE_OPTIONS = Object.freeze([
-  { value: 'SETPOINT', label: 'Setpoint or operating limit' },
-  { value: 'EQUIPMENT', label: 'Equipment (not in kind)' },
-  { value: 'PROCEDURE', label: 'Procedure' },
-  { value: 'TEMPORARY', label: 'Temporary change' },
-  { value: 'CHEMICAL', label: 'Chemical or material' },
-  { value: 'CONTROL_LOGIC', label: 'Control logic' },
-]);
-
 /** Long names some users and older docs use → engine value. */
 const CHANGE_TYPE_ALIASES = Object.freeze({
   EQUIPMENT_NOT_IN_KIND: 'EQUIPMENT',
@@ -164,12 +154,18 @@ export function applyIntake(previous, intake, { accountId = null, now = new Date
   return { property: next, changed, approvalsCleared };
 }
 
-/** Property for a work item that has just become an MOC (keeps anything already there). */
-export function initialProperty(previous, detectedTags) {
+/**
+ * Property for a work item that has just become an MOC (keeps anything already there).
+ * requesterId (the reporter at that moment) is pinned once, so changing the Reporter field later
+ * cannot turn the requester into an allowed signer.
+ */
+export function initialProperty(previous, detectedTags, requesterId = null) {
   const prev = obj(previous) ?? {};
-  if (obj(prev.intake)) return { ...prev, schemaVersion: 1 };
+  const pinned = typeof prev.requesterId === 'string' && prev.requesterId ? {} : typeof requesterId === 'string' && requesterId ? { requesterId } : {};
+  if (obj(prev.intake)) return { ...prev, ...pinned, schemaVersion: 1 };
   return {
     ...prev,
+    ...pinned,
     schemaVersion: 1,
     intake: { changeType: null, equipmentTags: (detectedTags ?? []).slice(0, MAX_INTAKE_TAGS), temporary: false, temporaryExpiry: null },
   };
@@ -218,7 +214,8 @@ export function checkSignOff({ property, role, accountId, requesterId, demoMode,
   if (obj(p.approvals)?.[role] != null) return no('ALREADY_SIGNED');
   if (seenReviewedAt !== undefined && seenReviewedAt !== p.review.reviewedAt) return no('STALE');
   if (demoMode !== true) {
-    if (requesterId && accountId === requesterId) return no('SELF_APPROVAL');
+    // Requester = the current reporter AND the reporter pinned when the MOC was created.
+    if ((requesterId && accountId === requesterId) || (typeof p.requesterId === 'string' && accountId === p.requesterId)) return no('SELF_APPROVAL');
     const mapped = obj(roleMap)?.[role] ?? null;
     if (!mapped) return no('NOT_MAPPED_ANYONE');
     if (mapped !== accountId) return no('NOT_MAPPED');
@@ -280,18 +277,20 @@ export function validateProperty(value) {
 /** Status category → lozenge appearance in the panel. */
 const categoryOf = (s) => s?.status?.category?.key ?? null;
 
-export function temporaryInfo(intake, property, today = isoDay()) {
+/** Temporary-change banner data. closed: MOC in status category 'done' → never overdue. */
+export function temporaryInfo(intake, property, today = isoDay(), closed = false) {
   const i = obj(intake) ?? {};
   const temporary = i.temporary === true || i.changeType === 'TEMPORARY';
   const expiry = typeof i.temporaryExpiry === 'string' ? i.temporaryExpiry : obj(property)?.temporaryExpiry ?? null;
   if (!temporary) return null;
   const daysLeft = expiry ? daysBetween(today, expiry) : null;
-  return { expiry, daysLeft, overdue: daysLeft != null && daysLeft < 0, missingExpiry: !expiry };
+  const isClosed = closed === true;
+  return { expiry, daysLeft, closed: isClosed, overdue: !isClosed && daysLeft != null && daysLeft < 0, missingExpiry: !expiry && !isClosed };
 }
 
 /**
  * buildPanelState(input) → the panel view model. input:
- *  issue: { key, summary, descriptionText, labels, projectKey, reporterId, site }
+ *  issue: { key, summary, descriptionText, labels, projectKey, reporterId, site, statusCategory }
  *  property, subtasks (expression shape + summary/statusName), demoMode, roleMap, accountId,
  *  reliefPages: [{ title, labels, tagsMentioned }] | null, confluence: { ok, error } | null, today
  */
@@ -314,7 +313,7 @@ export function buildPanelState({
   const intake = obj(p?.intake);
   const review = obj(p?.review);
   const requesterId = issue?.reporterId ?? null;
-  const isRequester = !!accountId && accountId === requesterId;
+  const isRequester = !!accountId && (accountId === requesterId || (typeof obj(property)?.requesterId === 'string' && accountId === obj(property).requesterId));
 
   let state;
   if (!isMoc) state = 'NOT_MOC';
@@ -385,7 +384,8 @@ export function buildPanelState({
           confirmed: typeof intake.confirmedAt === 'string',
         }
       : { changeType: null, equipmentTags: formTags, temporary: false, temporaryExpiry: null, confirmed: false },
-    temporary: isMoc ? temporaryInfo(intake, p, today) : null,
+    closed: issue?.statusCategory === 'done',
+    temporary: isMoc ? temporaryInfo(intake, p, today, issue?.statusCategory === 'done') : null,
     floorPreview,
     review: review
       ? {

@@ -161,12 +161,22 @@ const Subtle = ({ children }) => (
   </Text>
 );
 
+/** True only for absolute https URLs (never javascript:, data: or relative tricks). */
+const isSafeHref = (url) => typeof url === 'string' && /^https:\/\/[^\s/]+/i.test(url.trim());
+
 // ---------------------------------------------------------------------------
 // Temporary banner
 // ---------------------------------------------------------------------------
 
 const TemporaryBanner = ({ temporary }) => {
   if (!temporary) return null;
+  if (temporary.closed) {
+    return (
+      <SectionMessage appearance="information" title="Temporary change (MOC closed)">
+        <Text>{`This MOC is closed${temporary.expiry ? `; its approved expiry was ${temporary.expiry}` : ''}. Guideword sends no more expiry reminders.`}</Text>
+      </SectionMessage>
+    );
+  }
   if (temporary.missingExpiry) {
     return (
       <SectionMessage appearance="warning" title="Temporary change without an expiry date">
@@ -525,7 +535,9 @@ const RiskSection = ({ data }) => {
 // ---------------------------------------------------------------------------
 
 const Hazard = ({ h }) => {
-  const judgment = !h.sourceUrl || h.sourceUrl === 'engineering judgment';
+  // Only https links are rendered: the property is data, so a hand-edited javascript:/data: URL
+  // is shown as engineering judgment instead of a clickable link.
+  const judgment = !isSafeHref(h.sourceUrl);
   return (
     <Box xcss={hazardStyle}>
       <Stack space="space.075">
@@ -687,8 +699,9 @@ const PssrSection = ({ pssr, error }) => {
       {total === 0 ? (
         <Text>No PSSR items yet. Guideword creates them as subtasks labelled pssr when it saves the review.</Text>
       ) : (
-        <Stack space="space.100">
+        <Stack space="space.200">
           <ProgressBar value={total ? done / total : 0} appearance={done === total ? 'success' : 'default'} ariaLabel={`${done} of ${total} PSSR items done`} />
+          {/* Wide gap between items, tight gap inside one item, so each summary clearly belongs to its key. */}
           {items.map((it) => (
             <Stack key={it.key} space="space.025">
               <Inline space="space.100" alignBlock="center">
@@ -704,25 +717,32 @@ const PssrSection = ({ pssr, error }) => {
   );
 };
 
+/** Validator message without the "Guideword: " prefix, starting with a capital letter. */
+const gateText = (result) => {
+  const t = String(result ?? '').replace(/^Guideword: /, '');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+
 const GateRow = ({ name, when: transition, result }) => {
   const pass = result === true;
+  // Lozenge sits next to the name (not in a squeezed right column, where it was cut to "Blo…").
   return (
-    <Inline spread="space-between" alignBlock="start" space="space.100">
-      <Stack space="space.025">
+    <Stack space="space.050">
+      <Inline space="space.100" alignBlock="center">
         <Text weight="semibold">{name}</Text>
-        <Subtle>{pass ? `Passes — ${transition} is allowed.` : String(result).replace(/^Guideword: /, '')}</Subtle>
-      </Stack>
-      <Lozenge appearance={pass ? 'success' : 'removed'} isBold>
-        {pass ? 'Open' : 'Blocked'}
-      </Lozenge>
-    </Inline>
+        <Lozenge appearance={pass ? 'success' : 'removed'} isBold>
+          {pass ? 'Open' : 'Blocked'}
+        </Lozenge>
+      </Inline>
+      <Subtle>{pass ? `Passes: ${transition} is allowed.` : gateText(result)}</Subtle>
+    </Stack>
   );
 };
 
 const GatesSection = ({ gate }) => (
   <Section title="Workflow gates">
     <Subtle>Jira enforces these on the workflow. The panel shows the same result Jira will give.</Subtle>
-    <GateRow name="Authorization gate" when="moving to In Progress" result={gate.authorization} />
+    <GateRow name="Authorization gate" when="moving to In Progress or Done" result={gate.authorization} />
     <GateRow name="PSSR gate" when="moving to Done" result={gate.pssr} />
   </Section>
 );

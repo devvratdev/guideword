@@ -32,7 +32,7 @@ import {
  *   2. POST /rest/api/3/issue/bulkfetch  (subtasks; only when there are any)  (read:jira-work)
  *   3. GET  /wiki/rest/api/search?cql=label="relief-basis" AND (tags)   (search:confluence; before review)
  *   4. GET  /wiki/api/v2/pages/{id}?body-format=storage                  (read:page:confluence; only on a hit)
- *   2 and 3 run in parallel.
+ *   2, 3 and the KVS "waiting for Rovo" read run in parallel (settings KVS reads run alongside 1).
  */
 
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]{0,49}-[1-9]\d{0,9}$/;
@@ -135,6 +135,7 @@ async function readIssue(issueKey, fields) {
       labels: Array.isArray(f.labels) ? f.labels : [],
       projectKey: f.project?.key ?? issueKey.split('-')[0],
       reporterId: f.reporter?.accountId ?? null,
+      statusCategory: f.status?.statusCategory?.key ?? null,
       site,
     },
     subtaskKeys: (Array.isArray(f.subtasks) ? f.subtasks : []).map((s) => s?.key).filter(Boolean),
@@ -145,6 +146,7 @@ async function readSubtasks(keys) {
   if (!keys.length) return { ok: true, subtasks: [] };
   const res = await jiraAsUser(route`/rest/api/3/issue/bulkfetch`, {
     method: 'POST',
+    readOnly: true,
     body: JSON.stringify({ issueIdsOrKeys: keys.slice(0, 100), fields: ['summary', 'labels', 'status'] }),
   });
   if (!res.ok) return { ok: false, error: describeError(res), subtasks: [] };
@@ -207,7 +209,7 @@ async function settings() {
   return { demoMode, roleMap, spaceKey: targets?.spaceKey && SPACE_KEY.test(targets.spaceKey) ? targets.spaceKey : null };
 }
 
-const ISSUE_FIELDS = 'summary,description,labels,subtasks,project,reporter';
+const ISSUE_FIELDS = 'summary,description,labels,subtasks,project,reporter,status';
 
 async function loadState(issueKey, accountId) {
   const [read, cfg] = await Promise.all([readIssue(issueKey, ISSUE_FIELDS), settings()]);
@@ -220,12 +222,12 @@ async function loadState(issueKey, accountId) {
   const tags = [...new Set([...intakeTags, ...detectTags(read.issue.summary, read.issue.descriptionText, read.issue.projectKey)])];
   const wantRelief = isMoc && validity.ok && !reviewed;
 
-  const [subs, relief] = await Promise.all([
+  // Independent reads in parallel: subtasks (Jira), relief basis (Confluence), waiting flag (KVS).
+  const [subs, relief, pendingReview] = await Promise.all([
     isMoc ? readSubtasks(read.subtaskKeys) : { ok: true, subtasks: [] },
     wantRelief ? readReliefPages(tags, cfg.spaceKey) : { ok: true, pages: null, checked: false },
+    isMoc ? readPendingReview(issueKey, accountId, reviewed ? read.property.review.reviewedAt : null) : null,
   ]);
-
-  const pendingReview = isMoc ? await readPendingReview(issueKey, accountId, reviewed ? read.property.review.reviewedAt : null) : null;
 
   const state = buildPanelState({
     issue: read.issue,
@@ -323,7 +325,7 @@ export function definePanelResolvers(resolver) {
   resolver.define(
     'panelMakeMoc',
     panelResolver('makeMoc', async ({ issueKey }) => {
-      const read = await readIssue(issueKey, 'summary,description,labels,project');
+      const read = await readIssue(issueKey, 'summary,description,labels,project,reporter');
       if (!read.ok) return { ok: false, error: read.error };
       if (!validateProperty(read.property).ok) {
         return { ok: false, error: 'The Guideword data on this work item is invalid. Ask an admin to check it before making it an MOC.' };
@@ -341,7 +343,7 @@ export function definePanelResolvers(resolver) {
           };
         }
       }
-      const saved = await writeProperty(issueKey, initialProperty(read.property, tags));
+      const saved = await writeProperty(issueKey, initialProperty(read.property, tags, read.issue.reporterId));
       if (!saved.ok) return saved;
       return { ok: true, detectedTags: tags, logNote: `tags=${tags.length}` };
     })
@@ -380,7 +382,8 @@ export function definePanelResolvers(resolver) {
     'panelSignOff',
     panelResolver('signOff', async ({ issueKey, accountId, payload }) => {
       const role = typeof payload?.role === 'string' ? payload.role : null;
-      const seenReviewedAt = typeof payload?.reviewedAt === 'string' ? payload.reviewedAt : undefined;
+      // The review the signer actually saw is mandatory: no stamp → treated as stale.
+      const seenReviewedAt = typeof payload?.reviewedAt === 'string' ? payload.reviewedAt : null;
       const [read, cfg] = await Promise.all([readIssue(issueKey, 'labels,reporter'), settings()]);
       if (!read.ok) return { ok: false, error: read.error };
       const check = checkSignOff({

@@ -26,7 +26,11 @@ import ForgeReconciler, {
   UserPicker,
   xcss,
 } from '@forge/react';
-import { invoke, rovo } from '@forge/bridge';
+import { invoke as bridgeInvoke, rovo } from '@forge/bridge';
+
+/** Resolver call that never rejects: a lost connection becomes a normal { ok: false, error } result. */
+const invoke = (key, payload) =>
+  bridgeInvoke(key, payload).catch(() => ({ ok: false, error: 'Could not reach Guideword. Check your connection and try again.' }));
 
 /**
  * Guideword setup (Jira admin page).
@@ -96,6 +100,10 @@ const HealthCheck = ({ health, rovoState, onRefresh }) => {
     <Section letter="a" title="Health check">
       {!health ? (
         <Spinner label="Running health checks" />
+      ) : !health.ok ? (
+        <SectionMessage appearance="error" title="Health check failed">
+          <Text>{health.error ?? 'Guideword could not run the checks.'}</Text>
+        </SectionMessage>
       ) : (
         <Stack space="space.150">
           {rows.map((c) => (
@@ -129,13 +137,24 @@ const Targets = ({ targets, onSaved, setFlash }) => {
   const [projects, setProjects] = useState(null);
   const [spaces, setSpaces] = useState(null);
   const [listError, setListError] = useState(null);
+  const [spacesFailed, setSpacesFailed] = useState(false);
   const [projectKey, setProjectKey] = useState(targets?.projectKey ?? null);
   const [spaceId, setSpaceId] = useState(targets?.spaceId ?? null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    invoke('listProjects').then((r) => (r?.ok ? setProjects(r.projects) : setListError(`Jira projects: ${r?.error}`)));
-    invoke('listSpaces').then((r) => (r?.ok ? setSpaces(r.spaces) : setListError(`Confluence spaces: ${r?.error}`)));
+    invoke('listProjects').then((r) => {
+      if (r?.ok) return setProjects(r.projects);
+      setProjects([]);
+      setListError(`Jira projects: ${r?.error}`);
+    });
+    invoke('listSpaces').then((r) => {
+      if (r?.ok) return setSpaces(r.spaces);
+      // Confluence is optional: without it Guideword still runs (reviews cite engineering judgment only).
+      setSpaces([]);
+      setSpacesFailed(true);
+      setListError(`Confluence spaces could not be listed (${r?.error}). You can save the Jira project alone; the demo plant and cited plant pages need Confluence.`);
+    });
   }, []);
 
   const projectOptions = (projects ?? []).map((p) => ({
@@ -152,7 +171,10 @@ const Targets = ({ targets, onSaved, setFlash }) => {
     setSaving(false);
     if (r?.ok) {
       onSaved(r.targets);
-      setFlash({ appearance: 'success', text: `Saved: project ${r.targets.projectKey}, space ${r.targets.spaceName}.` });
+      setFlash({
+        appearance: 'success',
+        text: `Saved: project ${r.targets.projectKey}${r.targets.spaceName ? `, space ${r.targets.spaceName}` : ' (no Confluence space)'}.`,
+      });
     } else {
       setFlash({ appearance: 'error', text: r?.error ?? 'Could not save targets.' });
     }
@@ -161,7 +183,11 @@ const Targets = ({ targets, onSaved, setFlash }) => {
   return (
     <Section letter="b" title="Targets">
       <Text>Choose where Guideword works: a company-managed Jira project for MOC work items and a Confluence space for plant knowledge.</Text>
-      {listError && <SectionMessage appearance="error">{listError}</SectionMessage>}
+      {listError && (
+        <SectionMessage appearance={spacesFailed ? 'warning' : 'error'}>
+          <Text>{listError}</Text>
+        </SectionMessage>
+      )}
       <Stack space="space.050">
         <Label labelFor="gw-project">Jira project (with project style)</Label>
         <Select
@@ -190,11 +216,11 @@ const Targets = ({ targets, onSaved, setFlash }) => {
         />
       </Stack>
       <Inline space="space.100" alignBlock="center">
-        <Button appearance="primary" onClick={save} isDisabled={!projectKey || !spaceId || saving}>
+        <Button appearance="primary" onClick={save} isDisabled={!projectKey || (!spaceId && !spacesFailed) || saving}>
           {saving ? 'Saving…' : 'Save targets'}
         </Button>
         {targets && (
-          <Text size="small" color="color.text.subtlest">{`Saved: ${targets.projectKey} · ${targets.spaceName}`}</Text>
+          <Text size="small" color="color.text.subtlest">{`Saved: ${targets.projectKey} · ${targets.spaceName ?? 'no Confluence space'}`}</Text>
         )}
       </Inline>
     </Section>
@@ -454,18 +480,19 @@ const RoleMap = ({ roles, roleMap, onSaved, setFlash }) => {
 // (f) Validator setup guide
 // ---------------------------------------------------------------------------
 
-const ValidatorGuide = ({ targets }) => (
+const ValidatorGuide = ({ targets, testKey }) => (
   <Section letter="f" title="Validator setup guide">
-    <Text>Guideword adds two workflow validators. Attach them once to the workflow of your MOC project so work cannot start without authorization or finish without a complete PSSR.</Text>
+    <Text>Guideword adds two workflow validators. Attach them once to the workflow of your MOC project so work cannot start without authorization or finish without a complete PSSR. You need a company-managed project and the Administer Jira permission.</Text>
     <List type="ordered">
-      <ListItem>{`Open the project ${targets?.projectKey ?? 'you chose in Targets'} → Project settings → Workflows, then click Edit on the workflow used by your MOC work type.`}</ListItem>
-      <ListItem>Select the transition that goes into In Progress, open Rules (or Validators) and click Add rule / Add validator.</ListItem>
-      <ListItem>Choose "Guideword: authorization gate" and save it. It blocks the move until a safety review exists and every required role has signed.</ListItem>
-      <ListItem>Select the transition that goes into Done. Add "Guideword: authorization gate" again (so nobody can jump from To Do straight to Done), then add "Guideword: PSSR gate". The PSSR gate blocks the move while any subtask labelled pssr is not done.</ListItem>
-      <ListItem>Click Publish (or Update workflow). Keep a backup copy if Jira offers one.</ListItem>
-      <ListItem>Test: open MOC-1 and try to move it to In Progress. You should see the Guideword message explaining what is missing.</ListItem>
+      <ListItem>{`Open the project ${targets?.projectKey ?? 'you chose in Targets'} → Project settings (Space settings) → Workflows, then click Edit workflow on the workflow used by your MOC work type.`}</ListItem>
+      <ListItem>If the workflow has no In Progress status, add the existing status In Progress and a transition from To Do to In Progress (for example "Start implementation").</ListItem>
+      <ListItem>Select the transition INTO In Progress. In the side panel under Rules, click + next to "Validate details" and choose "Guideword: authorization gate". It blocks the move until the AI safety review is saved and every required role has signed.</ListItem>
+      <ListItem>Select the transition INTO Done. Add "Guideword: authorization gate" again, then "Guideword: PSSR gate". Both are needed here: many workflows allow To Do → Done directly, and the authorization gate on Done closes that shortcut. The PSSR gate blocks Done while any subtask labelled pssr is not done.</ListItem>
+      <ListItem>If the Done transition can start from any status ("Any status" / global), the two Done validators still cover it.</ListItem>
+      <ListItem>Click Update workflow. Keep a backup copy if Jira offers one.</ListItem>
+      <ListItem>{`Test: open ${testKey || 'a demo MOC'} and move it to In Progress, then to Done. Jira shows the Guideword message that explains what is missing (missing sign-offs or open PSSR items).`}</ListItem>
     </List>
-    <Text size="small" color="color.text.subtlest">Validators work only in company-managed projects. Work items that are not MOCs (no label moc and no Guideword data), such as PSSR subtasks, pass both gates.</Text>
+    <Text size="small" color="color.text.subtlest">Summary: In Progress ← authorization gate. Done ← authorization gate + PSSR gate. Work items that are not MOCs (no label moc and no Guideword data), such as PSSR subtasks, pass both gates. Validators work only in company-managed projects.</Text>
   </Section>
 );
 
@@ -488,7 +515,7 @@ const ContextCheck = ({ defaultKey }) => {
     try {
       setResult(await invoke('runContextCheck', { issueKey: issueKey.trim() }));
     } catch {
-      setResult({ ok: false, error: 'The check failed. Check forge logs for details.' });
+      setResult({ ok: false, error: 'The check failed. Reload the page and try again.' });
     } finally {
       setBusy(false);
     }
@@ -587,7 +614,7 @@ const Watchdog = () => {
     try {
       setResult(await invoke('runTemporaryCheckNow'));
     } catch {
-      setResult({ ok: false, error: 'The check failed. Check forge logs for details.' });
+      setResult({ ok: false, error: 'The check failed. Reload the page and try again.' });
     } finally {
       setBusy(false);
     }
@@ -596,7 +623,7 @@ const Watchdog = () => {
   const r = result?.result;
   return (
     <Section letter="h" title="Temporary-change watchdog">
-      <Text>Every day Guideword checks temporary MOCs. When one is past its expiry date it is marked OVERDUE and gets one reminder comment per day. Run the same check now to test it.</Text>
+      <Text>Every day Guideword checks temporary MOCs. When an open one is past its expiry date it is marked OVERDUE and gets one reminder comment per day. Closed MOCs (status category Done) are skipped and lose any old overdue flag. Run the same check now to test it.</Text>
       <Inline>
         <Button onClick={run} isDisabled={busy}>
           {busy ? 'Checking…' : 'Run the check now'}
@@ -611,6 +638,7 @@ const Watchdog = () => {
       {r && result.ok && (
         <SectionMessage appearance={r.overdue.length ? 'warning' : 'success'} title={`Checked ${r.checked} MOCs on ${r.today}`}>
           <Text>{`Temporary changes: ${r.temporary}. Overdue: ${r.overdue.join(', ') || 'none'}.`}</Text>
+          {(r.closedSkipped ?? []).length > 0 && <Text>{`Closed, no reminder: ${r.closedSkipped.join(', ')}.`}</Text>}
           <Text>{`Reminder comments posted now: ${r.commentsPosted.join(', ') || 'none (already reminded today)'}.`}</Text>
           {r.cleared.length > 0 && <Text>{`No longer overdue: ${r.cleared.join(', ')}.`}</Text>}
           {r.errors.length > 0 && <Text>{`Problems: ${r.errors.join(' | ')}`}</Text>}
@@ -644,8 +672,7 @@ const App = () => {
 
   const refreshSettings = useCallback(() => {
     invoke('getSettings')
-      .then((s) => (s?.ok ? setSettings(s) : setLoadError('Could not load settings.')))
-      .catch(() => setLoadError('Could not load settings.'));
+      .then((s) => (s?.ok ? setSettings(s) : setLoadError(s?.error ?? 'Could not load settings.')));
   }, []);
 
   const refreshDemo = useCallback(() => {
@@ -671,9 +698,12 @@ const App = () => {
           <Text>{flash.text}</Text>
         </SectionMessage>
       )}
-      {loadError && <SectionMessage appearance="error">{loadError}</SectionMessage>}
       <HealthCheck health={health} rovoState={rovoState} onRefresh={runHealth} />
-      {!settings ? (
+      {loadError ? (
+        <SectionMessage appearance="error" title="Settings not loaded">
+          <Text>{loadError}</Text>
+        </SectionMessage>
+      ) : !settings ? (
         <Spinner label="Loading settings" />
       ) : (
         <>
@@ -694,7 +724,7 @@ const App = () => {
             onSaved={(m) => setSettings((s) => ({ ...s, roleMap: m }))}
             setFlash={setFlash}
           />
-          <ValidatorGuide targets={settings.targets} />
+          <ValidatorGuide targets={settings.targets} testKey={settings.demo?.state?.issueKeys?.[0] ?? null} />
           <ContextCheck defaultKey={settings.demo?.state?.issueKeys?.[0] ?? ''} />
           <Watchdog />
         </>

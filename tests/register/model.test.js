@@ -8,11 +8,12 @@ const sign = { accountId: 'a', at: '2026-12-06T10:00:00Z' };
 const review = { severity: 4, likelihood: 3 };
 const sub = (key, labels, cat) => ({ key, labels, status: { category: { key: cat } } });
 
-const issue = (key, property, subtasks = [], labels = ['moc']) => ({
+const issue = (key, property, subtasks = [], labels = ['moc'], statusCategory = 'new') => ({
   key,
   summary: `Summary of ${key}`,
   labels,
-  statusName: 'To Do',
+  statusName: statusCategory === 'done' ? 'Done' : 'To Do',
+  statusCategory,
   subtasks: subtasks.map((s) => ({ key: s.key, category: s.status.category.key })),
   property,
 });
@@ -55,7 +56,20 @@ describe('buildRow', () => {
     const p = { intake: { changeType: 'TEMPORARY', temporary: true, temporaryExpiry: '2026-12-01' } };
     const r = buildRow(issue('G-8', p), undefined, { today: TODAY });
     expect(r).toMatchObject({ riskLevel: null, gateStatus: GATE_STATUS.NO_REVIEW, changeType: 'Temporary', signOffs: { signed: 0, required: 0 } });
-    expect(r.temporary).toEqual({ expiry: '2026-12-01', overdue: true, daysOverdue: 5 });
+    expect(r.temporary).toEqual({ expiry: '2026-12-01', closed: false, overdue: true, daysOverdue: 5 });
+  });
+  it('MOC-3 style but CLOSED (status category done) → not overdue, not counted in the KPI', () => {
+    const p = { intake: { changeType: 'TEMPORARY', temporary: true, temporaryExpiry: '2026-12-01' }, overdue: true, overdueSince: '2026-12-01' };
+    const r = buildRow(issue('G-8', p, [], ['moc'], 'done'), undefined, { today: TODAY });
+    expect(r.temporary).toEqual({ expiry: '2026-12-01', closed: true, overdue: false, daysOverdue: 0 });
+    expect(kpis([r]).overdueTemporary).toBe(0);
+    const open = buildRow(issue('G-8', p, [], ['moc'], 'indeterminate'), undefined, { today: TODAY });
+    expect(open.temporary.overdue).toBe(true);
+  });
+  it('closed MOC with a stale overdue flag and no expiry → not overdue', () => {
+    const p = { intake: { temporary: true }, overdue: true };
+    expect(buildRow(issue('G-9', p, [], ['moc'], 'done'), undefined, { today: TODAY }).temporary.overdue).toBe(false);
+    expect(buildRow(issue('G-9', p), undefined, { today: TODAY }).temporary.overdue).toBe(true);
   });
   it('all signed + PSSR done → READY; all signed + PSSR open → PSSR_OPEN', () => {
     const p = { review, riskLevel: 'MEDIUM', requiredApprovals: ['PROCESS_ENGINEER'], approvals: { PROCESS_ENGINEER: sign } };
