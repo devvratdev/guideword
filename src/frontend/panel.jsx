@@ -306,6 +306,7 @@ const IntakeForm = ({ data, onSaved, onCancel }) => {
           onChange={(opt) => {
             const v = opt ? opt.value : null;
             setChangeType(v);
+            setErrors((e) => ({ ...e, changeType: undefined }));
             if (v === 'TEMPORARY') setTemporary(true);
           }}
         />
@@ -431,10 +432,7 @@ const FloorPreview = ({ floor }) => {
         <Stack space="space.075">
           <Text>Fixed plant rules set this minimum. The AI review can raise the risk but never lower it below this.</Text>
           {reasons.map((r) => (
-            <Inline key={r} space="space.075" alignBlock="start">
-              <Text color="color.text.subtle">•</Text>
-              <Text>{r}</Text>
-            </Inline>
+            <Text key={r}>{`• ${r}`}</Text>
           ))}
         </Stack>
       ) : (
@@ -692,13 +690,13 @@ const PssrSection = ({ pssr, error }) => {
         <Stack space="space.100">
           <ProgressBar value={total ? done / total : 0} appearance={done === total ? 'success' : 'default'} ariaLabel={`${done} of ${total} PSSR items done`} />
           {items.map((it) => (
-            <Inline key={it.key} space="space.100" alignBlock="center" spread="space-between">
-              <Inline space="space.100" alignBlock="center" shouldWrap>
+            <Stack key={it.key} space="space.025">
+              <Inline space="space.100" alignBlock="center">
+                <Lozenge appearance={statusAppearance(it.category)}>{it.statusName || 'Unknown'}</Lozenge>
                 <Link href={`/browse/${it.key}`}>{it.key}</Link>
-                <Text>{it.summary}</Text>
               </Inline>
-              <Lozenge appearance={statusAppearance(it.category)}>{it.statusName || 'Unknown'}</Lozenge>
-            </Inline>
+              <Text>{it.summary}</Text>
+            </Stack>
           ))}
         </Stack>
       )}
@@ -798,6 +796,11 @@ const App = () => {
       if (res?.ok) {
         setData(res);
         setLoadError(null);
+        // Resume "Waiting for Guideword…" after Jira re-mounts the panel (e.g. when Rovo opens).
+        if (res.pendingReview) {
+          const started = Date.parse(res.pendingReview.startedAt) || Date.now();
+          setWaiting((w) => w || { baseline: res.pendingReview.baseline ?? null, started, timedOut: false });
+        }
       } else {
         setLoadError(res?.error || 'Guideword could not load this work item.');
       }
@@ -825,6 +828,7 @@ const App = () => {
       if (!w || w.timedOut) return;
       if (Date.now() - w.started > POLL_LIMIT_MS) {
         setWaiting({ ...w, timedOut: true });
+        invoke('panelStopWaiting').catch(() => {});
         return;
       }
       try {
@@ -841,20 +845,22 @@ const App = () => {
     return () => clearInterval(timer);
   }, [waiting, load]);
 
-  const openRovo = async (prompt) => {
-    try {
-      await rovo.open({ ...AGENT, prompt });
-      return true;
-    } catch {
-      setFlash({ appearance: 'error', text: 'Rovo chat could not be opened here. Check that Rovo is on for this site, then try again.' });
-      return false;
-    }
+  // rovo.open() does not resolve while the chat stays open, so never await it before updating the UI.
+  const openRovo = (prompt, onFail) => {
+    Promise.resolve()
+      .then(() => rovo.open({ ...AGENT, prompt }))
+      .catch(() => {
+        if (onFail) onFail();
+        setFlash({ appearance: 'error', text: 'Rovo chat could not be opened here. Check that Rovo is on for this site, then try again.' });
+      });
   };
 
-  const runReview = async () => {
+  const runReview = () => {
     setFlash(null);
-    const ok = await openRovo(`Review MOC ${data?.issueKey || issueKey}`);
-    if (ok) setWaiting({ baseline: data?.reviewedAt ?? null, started: Date.now(), timedOut: false });
+    const baseline = data?.reviewedAt ?? null;
+    setWaiting({ baseline, started: Date.now(), timedOut: false });
+    invoke('panelReviewRequested', { baseline }).catch(() => {});
+    openRovo(`Review MOC ${data?.issueKey || issueKey}`, () => setWaiting(null));
   };
 
   const askGuideword = () =>
@@ -866,7 +872,10 @@ const App = () => {
 
   const refresh = async () => {
     setFlash(null);
-    if (waiting) setWaiting(null);
+    if (waiting) {
+      setWaiting(null);
+      invoke('panelStopWaiting').catch(() => {});
+    }
     await load();
   };
 

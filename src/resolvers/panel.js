@@ -1,4 +1,5 @@
 import { route } from '@forge/api';
+import { kvs } from '@forge/kvs';
 import { confluenceAsApp, describeError, jiraAsUser } from '../lib/http';
 import { getDemoMode, getRoleMap, getTargets } from '../lib/settings';
 import { adfToText, stripHtml } from '../context/text.js';
@@ -38,6 +39,32 @@ const ISSUE_KEY = /^[A-Z][A-Z0-9_]{0,49}-[1-9]\d{0,9}$/;
 const SPACE_KEY = /^[A-Za-z0-9~_-]{1,255}$/;
 const CALL_TIMEOUT_MS = 6000;
 const MAX_RELIEF_TAGS = 10;
+export const WAIT_LIMIT_MS = 120000;
+
+/**
+ * "Waiting for Guideword" survives a panel re-mount (Jira re-mounts the panel when the Rovo
+ * sidebar opens): the request time is kept in KVS per work item + user, never shared.
+ */
+const waitKey = (issueKey, accountId) => `panel:wait:${issueKey}:${accountId}`;
+
+async function readPendingReview(issueKey, accountId, reviewedAt) {
+  if (!accountId) return null;
+  const key = waitKey(issueKey, accountId);
+  let w = null;
+  try {
+    w = await kvs.get(key);
+  } catch {
+    return null;
+  }
+  if (!w || typeof w.at !== 'string') return null;
+  const age = Date.now() - Date.parse(w.at);
+  const done = (reviewedAt ?? null) !== (w.baseline ?? null);
+  if (done || !(age >= 0 && age < WAIT_LIMIT_MS)) {
+    await kvs.delete(key).catch(() => {});
+    return null;
+  }
+  return { startedAt: w.at, baseline: w.baseline ?? null };
+}
 
 const issueKeyOf = (req) => {
   const k = req?.context?.extension?.issue?.key;
@@ -198,6 +225,8 @@ async function loadState(issueKey, accountId) {
     wantRelief ? readReliefPages(tags, cfg.spaceKey) : { ok: true, pages: null, checked: false },
   ]);
 
+  const pendingReview = isMoc ? await readPendingReview(issueKey, accountId, reviewed ? read.property.review.reviewedAt : null) : null;
+
   const state = buildPanelState({
     issue: read.issue,
     property: read.property,
@@ -211,6 +240,7 @@ async function loadState(issueKey, accountId) {
   return {
     ok: true,
     ...state,
+    pendingReview,
     subtasksError: subs.ok ? null : `Could not read the subtasks (${subs.error}).`,
     logNote: `state=${state.state} subtasks=${read.subtaskKeys.length} relief=${relief.checked ? (relief.ok ? relief.pages.length : 'FAIL') : '-'}`,
   };
@@ -266,6 +296,26 @@ export function definePanelResolvers(resolver) {
       if (!res.ok) return { ok: false, error: describeError(res) };
       const r = res.body?.value?.review;
       return { ok: true, reviewedAt: r && typeof r.reviewedAt === 'string' ? r.reviewedAt : null };
+    })
+  );
+
+  /** Remembers that this user started a review in Rovo (so waiting survives a re-mount). */
+  resolver.define(
+    'panelReviewRequested',
+    panelResolver('reviewRequested', async ({ issueKey, accountId, payload }) => {
+      if (!accountId) return { ok: false, error: 'Guideword could not tell who you are. Reload the page.' };
+      const baseline = typeof payload?.baseline === 'string' && payload.baseline.length <= 40 ? payload.baseline : null;
+      await kvs.set(waitKey(issueKey, accountId), { at: new Date().toISOString(), baseline });
+      return { ok: true };
+    })
+  );
+
+  /** Stops waiting (Refresh pressed, or the wait timed out). */
+  resolver.define(
+    'panelStopWaiting',
+    panelResolver('stopWaiting', async ({ issueKey, accountId }) => {
+      if (accountId) await kvs.delete(waitKey(issueKey, accountId)).catch(() => {});
+      return { ok: true };
     })
   );
 
