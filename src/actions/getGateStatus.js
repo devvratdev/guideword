@@ -17,7 +17,7 @@ export const getGateStatusHandler = async (payload) => {
   if (!prop.ok) return fail(`Could not read the Guideword review on ${issueKey} (${prop.error}).`, 'Try again in a moment.', { issueKey });
 
   const p = prop.value;
-  const gate = computeGate(p, issue.subtasks);
+  const gate = computeGate(p, issue.subtasks, issue.parent.labels);
   const pssrItems = issue.subtasks
     .filter((s) => s.labels.includes('pssr'))
     .map((s) => ({ key: s.key, title: s.summary, status: s.statusName, done: s.status?.category?.key === 'done' }));

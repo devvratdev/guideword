@@ -30,7 +30,7 @@ import { invoke, rovo } from '@forge/bridge';
 
 /**
  * Guideword setup (Jira admin page).
- * Sections: (a) Health check, (b) Targets, (c) Demo plant, (d) Demo mode, (e) Role map,
+ * Sections: (a) Health check, (b) Targets, (c) Demo plant, (d) Demo mode, (e) Role map, (h) Watchdog,
  * (f) Validator setup guide, (g) Context check. All writes go through admin-checked resolvers.
  */
 
@@ -461,11 +461,11 @@ const ValidatorGuide = ({ targets }) => (
       <ListItem>{`Open the project ${targets?.projectKey ?? 'you chose in Targets'} → Project settings → Workflows, then click Edit on the workflow used by your MOC work type.`}</ListItem>
       <ListItem>Select the transition that goes into In Progress, open Rules (or Validators) and click Add rule / Add validator.</ListItem>
       <ListItem>Choose "Guideword: authorization gate" and save it. It blocks the move until a safety review exists and every required role has signed.</ListItem>
-      <ListItem>Select the transition that goes into Done and add a second validator: choose "Guideword: PSSR gate" and save it. It blocks the move while any subtask labelled pssr is not done.</ListItem>
+      <ListItem>Select the transition that goes into Done. Add "Guideword: authorization gate" again (so nobody can jump from To Do straight to Done), then add "Guideword: PSSR gate". The PSSR gate blocks the move while any subtask labelled pssr is not done.</ListItem>
       <ListItem>Click Publish (or Update workflow). Keep a backup copy if Jira offers one.</ListItem>
       <ListItem>Test: open MOC-1 and try to move it to In Progress. You should see the Guideword message explaining what is missing.</ListItem>
     </List>
-    <Text size="small" color="color.text.subtlest">Validators work only in company-managed projects. Team-managed projects do not support app validators.</Text>
+    <Text size="small" color="color.text.subtlest">Validators work only in company-managed projects. Work items that are not MOCs (no label moc and no Guideword data), such as PSSR subtasks, pass both gates.</Text>
   </Section>
 );
 
@@ -574,6 +574,53 @@ const ContextCheck = ({ defaultKey }) => {
 };
 
 // ---------------------------------------------------------------------------
+// (h) Temporary-change watchdog (admin only): same code as the daily scheduled trigger
+// ---------------------------------------------------------------------------
+
+const Watchdog = () => {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+
+  const run = async () => {
+    setBusy(true);
+    setResult(null);
+    try {
+      setResult(await invoke('runTemporaryCheckNow'));
+    } catch {
+      setResult({ ok: false, error: 'The check failed. Check forge logs for details.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const r = result?.result;
+  return (
+    <Section letter="h" title="Temporary-change watchdog">
+      <Text>Every day Guideword checks temporary MOCs. When one is past its expiry date it is marked OVERDUE and gets one reminder comment per day. Run the same check now to test it.</Text>
+      <Inline>
+        <Button onClick={run} isDisabled={busy}>
+          {busy ? 'Checking…' : 'Run the check now'}
+        </Button>
+      </Inline>
+      {busy && <Spinner label="Checking temporary changes" />}
+      {result && !result.ok && (
+        <SectionMessage appearance="error" title="Watchdog failed">
+          <Text>{result.error}</Text>
+        </SectionMessage>
+      )}
+      {r && result.ok && (
+        <SectionMessage appearance={r.overdue.length ? 'warning' : 'success'} title={`Checked ${r.checked} MOCs on ${r.today}`}>
+          <Text>{`Temporary changes: ${r.temporary}. Overdue: ${r.overdue.join(', ') || 'none'}.`}</Text>
+          <Text>{`Reminder comments posted now: ${r.commentsPosted.join(', ') || 'none (already reminded today)'}.`}</Text>
+          {r.cleared.length > 0 && <Text>{`No longer overdue: ${r.cleared.join(', ')}.`}</Text>}
+          {r.errors.length > 0 && <Text>{`Problems: ${r.errors.join(' | ')}`}</Text>}
+        </SectionMessage>
+      )}
+    </Section>
+  );
+};
+
+// ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
 
@@ -649,6 +696,7 @@ const App = () => {
           />
           <ValidatorGuide targets={settings.targets} />
           <ContextCheck defaultKey={settings.demo?.state?.issueKeys?.[0] ?? ''} />
+          <Watchdog />
         </>
       )}
     </Stack>

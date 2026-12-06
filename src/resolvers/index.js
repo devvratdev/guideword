@@ -16,6 +16,8 @@ import { projectStyleLabel } from '../demo/plan';
 import { changeTextOf, gatherContext } from '../context/gather';
 import { pssrTemplate, ruleFloor } from '../engine/rules';
 import { definePanelResolvers } from './panel';
+import { defineRegisterResolvers } from './register';
+import { runTemporaryCheck } from '../triggers/watchdog';
 
 /**
  * Resolvers for the "Guideword setup" admin page.
@@ -258,7 +260,19 @@ resolver.define(
   })
 );
 
+// Temporary-change watchdog on demand (admin only). Same code as the daily scheduled trigger,
+// which runs as the app; idempotent: at most one overdue comment per MOC per day.
+resolver.define(
+  'runTemporaryCheckNow',
+  adminOnly(async () => {
+    const r = await runTemporaryCheck({ trigger: 'manual' });
+    return { ok: r.ok, result: r, error: r.ok ? null : r.errors[0] };
+  })
+);
+
 // Issue panel resolvers (no admin check: every rule is enforced per call in panel.js).
 definePanelResolvers(resolver);
+// MOC Register (project page): read-only, runs as the user.
+defineRegisterResolvers(resolver);
 
 export const handler = resolver.getDefinitions();

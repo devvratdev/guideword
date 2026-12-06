@@ -1,54 +1,86 @@
 /**
  * Gate status (pure). MUST mirror the two Jira workflow validator expressions exactly, so the
- * panel shows the same answer Jira will give on the transition. The validators read primary data
- * (the 'guideword' issue property and the subtasks); so does this function.
+ * panel, the register and the Rovo agent show the same answer Jira gives on the transition.
+ * The validators read primary data (the 'guideword' issue property, labels and subtasks); so does
+ * this file. The expressions below are copied VERBATIM into manifest.yml (a test enforces it).
  *
- * ┌─ gate-authorization (Jira expression, "In Progress") ─────────┬─ computeGate (this file) ─────────────────────────────┐
- * │ let g = issue.properties['guideword'];                        │ const g = property                                    │
- * │ let missing = g?.review == null ? [] :                        │ missing = g?.review == null ? [] :                    │
- * │   (g.requiredApprovals ?? [])                                 │   (g.requiredApprovals ?? [])                         │
- * │     .filter(r => g.approvals?.[r] == null);                   │     .filter(r => g.approvals?.[r] == null)            │
- * │ g?.review == null                                             │ g?.review == null                                     │
- * │   ? 'Guideword: run the AI safety review before               │   → AUTH_NO_REVIEW (same text)                        │
- * │      implementation.'                                         │                                                       │
- * │   : missing.length > 0                                        │ missing.length > 0                                    │
- * │     ? `Guideword: missing sign-off from ${missing.join(', ')}`│   → `Guideword: missing sign-off from ${…}` (same)    │
- * │     : true                                                    │ else → true                                           │
- * ├─ gate-pssr (Jira expression, "Done") ─────────────────────────┼───────────────────────────────────────────────────────┤
- * │ let open = issue.subtasks.filter(s =>                         │ open = subtasks.filter(s =>                           │
- * │   s.labels.includes('pssr') &&                                │   labels(s).includes('pssr') &&                       │
- * │   s.status.category.key != 'done');                           │   s.status?.category?.key != 'done')                  │
- * │ open.length > 0                                               │ open.length > 0                                       │
- * │   ? `Guideword: ${open.length} PSSR item(s) still open:       │   → same text                                         │
- * │      ${open.map(s => s.key).join(', ')}`                      │                                                       │
- * │   : true                                                      │ else → true                                           │
- * └───────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────┘
+ * ┌─ gate-authorization (Jira expression; "In Progress" AND "Done") ─┬─ authorizationResult (this file) ─────────────────┐
+ * │ let g = issue.properties['guideword'];                          │ g = property                                       │
+ * │ let names = { PROCESS_ENGINEER: 'Process engineer', … };        │ ROLE_NAMES (same map)                              │
+ * │ let missing = g?.review == null ? [] :                          │ missing = g?.review == null ? [] :                 │
+ * │   (g.requiredApprovals ?? [])                                   │   (g.requiredApprovals ?? [])                      │
+ * │     .filter(r => g.approvals?.[r] == null);                     │     .filter(r => g.approvals?.[r] == null)         │
+ * │ g == null && !issue.labels.includes('moc')                      │ not an MOC (no property, no label 'moc')           │
+ * │   ? true                                                        │   → true                                           │
+ * │   : g?.review == null                                           │ g?.review == null                                  │
+ * │     ? 'Guideword: run the AI safety review before …'            │   → AUTH_NO_REVIEW (same text)                     │
+ * │     : missing.length > 0                                        │ missing.length > 0                                 │
+ * │       ? `Guideword: missing sign-off from ${names…}. Sign …`    │   → same text (missingSignOffMessage)              │
+ * │       : true                                                    │ else → true                                        │
+ * ├─ gate-pssr (Jira expression; "Done") ───────────────────────────┼────────────────────────────────────────────────────┤
+ * │ let open = issue.subtasks.filter(s =>                           │ open = subtasks.filter(s =>                        │
+ * │   s.labels.includes('pssr') &&                                  │   labels(s).includes('pssr') &&                    │
+ * │   s.status.category.key != 'done');                             │   s.status?.category?.key != 'done')               │
+ * │ open.length > 0 ? `Guideword: ${n} PSSR item(s) still open: …`  │ same text (pssrOpenMessage)                        │
+ * │   : true                                                        │ else → true                                        │
+ * └─────────────────────────────────────────────────────────────────┴────────────────────────────────────────────────────┘
+ *
+ * Why the "not an MOC" guard: the validators sit on a project workflow, which subtasks (PSSR items)
+ * and ordinary work items may share. A work item with NO Guideword property AND NO label 'moc'
+ * has never been an MOC, so the gate does not apply. Removing the label does not bypass the gate
+ * once Guideword has written its property (intake, Make this an MOC, demo loader).
+ *
+ * Why gate-authorization also sits on "Done": business workflows often allow To Do → Done
+ * directly; without it an MOC with no review (and so no PSSR items) could skip both gates.
+ *
+ * Expensive operations (limit 10): properties (1), labels (1, constant over lists),
+ * subtasks (1). Measured on the live site with expand=meta.complexity (see PROGRESS.md).
  *
  * Subtasks use the Jira expression shape { key, labels: [], status: { category: { key } } }.
  * normalizeSubtask() converts a REST issue ({ key, fields: { labels, status: { statusCategory } } }).
  *
  * Where the JS cannot mirror Jira exactly (corrupt data that would make the Jira expression throw,
- * e.g. requiredApprovals is not a list), Jira blocks the transition with an evaluation error; this
- * function also blocks, with AUTH_INVALID, so it is never MORE permissive than Jira.
+ * e.g. requiredApprovals is not a list of strings), Jira blocks the transition with an evaluation
+ * error; this file also blocks, with AUTH_INVALID, so it is never MORE permissive than Jira.
  */
 
 export const AUTH_NO_REVIEW = 'Guideword: run the AI safety review before implementation.';
 export const AUTH_INVALID = 'Guideword: the safety review data on this work item is invalid. Run the AI safety review again.';
 export const PSSR_LABEL = 'pssr';
+export const MOC_LABEL = 'moc';
 
-/** The two validator expressions, verbatim (also used by B6 for the manifest and parity tests). */
+/** Short role names used in validator messages (same map as in the expression). */
+export const ROLE_NAMES = Object.freeze({
+  PROCESS_ENGINEER: 'Process engineer',
+  OPERATIONS: 'Operations',
+  EHS: 'EHS',
+  PLANT_MANAGER: 'Plant manager',
+});
+
+/** The two validator expressions, verbatim (manifest.yml carries the same text; a test enforces it). */
 export const AUTHORIZATION_EXPRESSION = `let g = issue.properties['guideword'];
+let names = { PROCESS_ENGINEER: 'Process engineer', OPERATIONS: 'Operations', EHS: 'EHS', PLANT_MANAGER: 'Plant manager' };
 let missing = g?.review == null ? [] : (g.requiredApprovals ?? []).filter(r => g.approvals?.[r] == null);
-g?.review == null
-  ? 'Guideword: run the AI safety review before implementation.'
-  : missing.length > 0
-    ? \`Guideword: missing sign-off from \${missing.join(', ')}\`
-    : true`;
+g == null && !issue.labels.includes('moc')
+  ? true
+  : g?.review == null
+    ? 'Guideword: run the AI safety review before implementation.'
+    : missing.length > 0
+      ? \`Guideword: missing sign-off from \${missing.map(r => names[r] ?? r).join(', ')}. Sign in the Guideword safety review panel.\`
+      : true`;
 
 export const PSSR_EXPRESSION = `let open = issue.subtasks.filter(s => s.labels.includes('pssr') && s.status.category.key != 'done');
 open.length > 0
-  ? \`Guideword: \${open.length} PSSR item(s) still open: \${open.map(s => s.key).join(', ')}\`
+  ? \`Guideword: \${open.length} PSSR item(s) still open: \${open.map(s => s.key).join(', ')}. Complete them before Done.\`
   : true`;
+
+const roleName = (r) => (Object.prototype.hasOwnProperty.call(ROLE_NAMES, r) ? ROLE_NAMES[r] : r);
+
+export const missingSignOffMessage = (missing) =>
+  `Guideword: missing sign-off from ${missing.map(roleName).join(', ')}. Sign in the Guideword safety review panel.`;
+
+export const pssrOpenMessage = (keys) =>
+  `Guideword: ${keys.length} PSSR item(s) still open: ${keys.join(', ')}. Complete them before Done.`;
 
 /** REST issue (search or subtasks with labels) → expression-shaped subtask. */
 export function normalizeSubtask(issue) {
@@ -62,15 +94,21 @@ export function normalizeSubtask(issue) {
   };
 }
 
-/** Result of the authorization expression: true or the message string. */
-export function authorizationResult(property) {
+/**
+ * Result of the authorization expression: true or the message string.
+ * `labels` = the work item's labels; when unknown (undefined) the item is treated as an MOC
+ * (never more permissive than Jira).
+ */
+export function authorizationResult(property, labels) {
   const g = property ?? null;
+  const labelList = Array.isArray(labels) ? labels : null;
+  if (g == null && labelList && !labelList.includes(MOC_LABEL)) return { result: true, missing: [], notMoc: true };
   if (g?.review == null) return { result: AUTH_NO_REVIEW, missing: [] };
   const required = g.requiredApprovals ?? [];
-  if (!Array.isArray(required)) return { result: AUTH_INVALID, missing: [] };
+  if (!Array.isArray(required) || required.some((r) => typeof r !== 'string')) return { result: AUTH_INVALID, missing: [] };
   const approvals = g.approvals && typeof g.approvals === 'object' ? g.approvals : null;
   const missing = required.filter((r) => approvals?.[r] == null);
-  return { result: missing.length > 0 ? `Guideword: missing sign-off from ${missing.join(', ')}` : true, missing };
+  return { result: missing.length > 0 ? missingSignOffMessage(missing) : true, missing };
 }
 
 /** Result of the PSSR expression: true or the message string. */
@@ -81,17 +119,18 @@ export function pssrResult(subtasks) {
     return labels.includes(PSSR_LABEL) && s.status?.category?.key != 'done'; // eslint-disable-line eqeqeq
   });
   return {
-    result: open.length > 0 ? `Guideword: ${open.length} PSSR item(s) still open: ${open.map((s) => s.key).join(', ')}` : true,
+    result: open.length > 0 ? pssrOpenMessage(open.map((s) => s.key)) : true,
     open: open.map((s) => s.key),
   };
 }
 
 /**
- * computeGate(property, subtasks) → { authorizationReady, missingApprovals[], pssrOpen[], blockers[],
+ * computeGate(property, subtasks, labels?) → { authorizationReady, missingApprovals[], pssrOpen[], blockers[],
  *   authorization: true|message, pssr: true|message, pssrTotal, pssrDone }
+ * `labels` (optional) = the MOC's own labels, only used for the "not an MOC" guard.
  */
-export function computeGate(property, subtasks) {
-  const auth = authorizationResult(property);
+export function computeGate(property, subtasks, labels) {
+  const auth = authorizationResult(property, labels);
   const pssr = pssrResult(subtasks);
   const pssrItems = (Array.isArray(subtasks) ? subtasks : []).filter(
     (s) => s && Array.isArray(s.labels) && s.labels.includes(PSSR_LABEL)

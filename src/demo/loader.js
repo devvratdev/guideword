@@ -129,6 +129,8 @@ async function createMoc(state, moc, issueTypeId) {
               temporary: moc.temporary,
               temporaryExpiry: moc.temporaryExpiry,
             },
+            // Top-level copy for the JQL index (jira:entityProperty alias guidewordTempExpiry).
+            temporaryExpiry: moc.temporaryExpiry ?? null,
             demo: { seedKey: moc.key },
           },
         },

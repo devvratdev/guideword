@@ -8,7 +8,7 @@ modules:
       render: native
       title: Guideword safety review
       icon: resource:icons;guideword.svg
-  # Admin page: Jira settings â†’ Apps â†’ "Guideword setup".
+  # Admin page: Jira settings -> Apps -> "Guideword setup".
   jira:adminPage:
     - key: guideword-setup
       resource: setup
@@ -16,6 +16,69 @@ modules:
         function: resolver
       render: native
       title: Guideword setup
+  # MOC Register: project tab listing every MOC with risk, gates, sign-offs and temporary expiry.
+  jira:projectPage:
+    - key: guideword-register
+      resource: register
+      resolver:
+        function: resolver
+      render: native
+      title: MOC Register
+      icon: resource:icons;guideword.svg
+  # Workflow validators (Jira expressions; text MUST equal src/engine/gate.js — tests/engine/gate.test.js checks it).
+  # Attach gate-authorization to the transitions into In Progress AND Done, gate-pssr to the transition into Done.
+  jira:workflowValidator:
+    - key: gate-authorization
+      name: 'Guideword: authorization gate'
+      description: Blocks the transition until the Guideword AI safety review is saved and every required role has signed off. Work items that are not MOCs pass.
+      expression: |-
+        let g = issue.properties['guideword'];
+        let names = { PROCESS_ENGINEER: 'Process engineer', OPERATIONS: 'Operations', EHS: 'EHS', PLANT_MANAGER: 'Plant manager' };
+        let missing = g?.review == null ? [] : (g.requiredApprovals ?? []).filter(r => g.approvals?.[r] == null);
+        g == null && !issue.labels.includes('moc')
+          ? true
+          : g?.review == null
+            ? 'Guideword: run the AI safety review before implementation.'
+            : missing.length > 0
+              ? `Guideword: missing sign-off from ${missing.map(r => names[r] ?? r).join(', ')}. Sign in the Guideword safety review panel.`
+              : true
+      errorMessage: 'Guideword: this MOC is not authorized yet. Open the Guideword safety review panel to see what is missing.'
+    - key: gate-pssr
+      name: 'Guideword: PSSR gate'
+      description: Blocks the transition while any subtask labelled pssr (pre-startup safety review item) is not done.
+      expression: |-
+        let open = issue.subtasks.filter(s => s.labels.includes('pssr') && s.status.category.key != 'done');
+        open.length > 0
+          ? `Guideword: ${open.length} PSSR item(s) still open: ${open.map(s => s.key).join(', ')}. Complete them before Done.`
+          : true
+      errorMessage: 'Guideword: PSSR items are still open. Complete every subtask labelled pssr before Done.'
+  # JQL: guidewordRisk = "HIGH", guidewordTempExpiry < now() (fields of the 'guideword' issue property).
+  jira:entityProperty:
+    - key: guideword-index
+      entityType: issue
+      propertyKey: guideword
+      values:
+        - path: riskLevel
+          type: string
+          searchAlias: guidewordRisk
+        - path: temporaryExpiry
+          type: date
+          searchAlias: guidewordTempExpiry
+  # Daily watchdog: temporary changes past their expiry → overdue flag + at most one comment per day.
+  scheduledTrigger:
+    - key: daily-temp-check
+      function: fn-daily-temp-check
+      interval: day
+  # PSSR subtask changed → refresh the parent's cached PSSR summary (MOC Register only; validators read live data).
+  trigger:
+    - key: pssr-subtask-changed
+      function: fn-pssr-subtask-changed
+      events:
+        - avi:jira:updated:issue
+        - avi:jira:created:issue
+      filter:
+        expression: event.issue.fields?.issuetype?.subtask == true && event.issue.fields?.parent != null
+        onError: RECEIVE_AND_LOG
   # Rovo agent: AI safety reviewer. Prompt lives in a resource file (src/agent/prompt.txt).
   rovo:agent:
     - key: guideword-agent
@@ -153,11 +216,18 @@ modules:
       handler: index.getGateStatus
     - key: fn-find-lessons-learned
       handler: index.findLessonsLearned
+    - key: fn-daily-temp-check
+      handler: index.dailyTempCheck
+      timeoutSeconds: 300
+    - key: fn-pssr-subtask-changed
+      handler: index.pssrSubtaskChanged
 resources:
   - key: setup
     path: src/frontend/setup.jsx
   - key: panel
     path: src/frontend/panel.jsx
+  - key: register
+    path: src/frontend/register.jsx
   - key: icons
     path: static/icons
   - key: agent-prompt
@@ -173,7 +243,7 @@ permissions:
     # POST /rest/api/3/issue, DELETE /rest/api/3/issue/{key},
     # PUT /rest/api/3/issue/{key}/properties/guideword,
     # POST/PUT /rest/api/3/issue/{key}/comment (review comment), POST /rest/api/3/issue (PSSR subtasks)
-    # (reads: GET issue, property, POST /rest/api/3/issue/bulkfetch, /search/jql â†’ read:jira-work)
+    # (reads: GET issue, property, POST /rest/api/3/issue/bulkfetch, /search/jql -> read:jira-work)
     - write:jira-work
     # GET /wiki/api/v2/spaces
     - read:space:confluence

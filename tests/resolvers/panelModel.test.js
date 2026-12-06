@@ -423,8 +423,8 @@ describe('buildPanelState', () => {
     ]);
     expect(s.signOffs[1].reason).toBe(SIGN_OFF_ERRORS.SELF_APPROVAL);
     expect(s.pssr).toMatchObject({ done: 1, total: 2 });
-    expect(s.gate.authorization).toBe('Guideword: missing sign-off from OPERATIONS, EHS');
-    expect(s.gate.pssr).toBe('Guideword: 1 PSSR item(s) still open: GWS-11');
+    expect(s.gate.authorization).toBe('Guideword: missing sign-off from Operations, EHS. Sign in the Guideword safety review panel.');
+    expect(s.gate.pssr).toBe('Guideword: 1 PSSR item(s) still open: GWS-11. Complete them before Done.');
     expect(s.review.floorRaised).toBe(false);
   });
 

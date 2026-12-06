@@ -29,10 +29,11 @@ export async function writeProperty(issueKey, value) {
 /**
  * Subtasks of an issue with labels and status category. Keys come from the issue itself
  * (database, no search-index lag), details from POST /rest/api/3/issue/bulkfetch.
+ * `requester` defaults to jiraAsUser; the product-event trigger passes jiraAsApp (no user).
  * → { ok, parent: { id, key, projectId, projectKey, isSubtask, labels }, subtasks: [{ key, summary, labels, status }] }
  */
-export async function readIssueWithSubtasks(issueKey) {
-  const res = await jiraAsUser(route`/rest/api/3/issue/${issueKey}?fields=subtasks,project,issuetype,labels,summary`);
+export async function readIssueWithSubtasks(issueKey, requester = jiraAsUser) {
+  const res = await requester(route`/rest/api/3/issue/${issueKey}?fields=subtasks,project,issuetype,labels,summary`);
   if (!res.ok || !res.body?.fields) {
     return {
       ok: false,
@@ -65,7 +66,7 @@ export async function readIssueWithSubtasks(issueKey) {
 
   const subtasks = [];
   for (let i = 0; i < keys.length; i += 100) {
-    const bulk = await jiraAsUser(route`/rest/api/3/issue/bulkfetch`, {
+    const bulk = await requester(route`/rest/api/3/issue/bulkfetch`, {
       method: 'POST',
       body: JSON.stringify({ issueIdsOrKeys: keys.slice(i, i + 100), fields: ['summary', 'labels', 'status'] }),
     });

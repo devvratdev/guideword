@@ -341,7 +341,7 @@ export function buildPanelState({
       : null;
 
   const list = Array.isArray(subtasks) ? subtasks.filter((s) => s && typeof s === 'object') : [];
-  const gate = computeGate(p, list);
+  const gate = computeGate(p, list, labels);
   const pssrItems = list
     .filter((s) => Array.isArray(s.labels) && s.labels.includes(PSSR_LABEL))
     .map((s) => ({ key: s.key, summary: s.summary ?? '', statusName: s.statusName ?? null, category: categoryOf(s) }));
