@@ -1,0 +1,556 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import ForgeReconciler, {
+  Box,
+  Button,
+  Heading,
+  Inline,
+  Label,
+  Link,
+  List,
+  ListItem,
+  Lozenge,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+  ModalTransition,
+  ProgressBar,
+  SectionMessage,
+  Select,
+  Spinner,
+  Stack,
+  Text,
+  Toggle,
+  UserPicker,
+  xcss,
+} from '@forge/react';
+import { invoke, rovo } from '@forge/bridge';
+
+/**
+ * Guideword setup (Jira admin page).
+ * Sections: (a) Health check, (b) Targets, (c) Demo plant, (d) Demo mode, (e) Role map,
+ * (f) Validator setup guide. All writes go through admin-checked resolvers.
+ */
+
+// ---------------------------------------------------------------------------
+// Layout helpers
+// ---------------------------------------------------------------------------
+
+const cardStyle = xcss({
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'border.radius',
+  padding: 'space.300',
+  backgroundColor: 'elevation.surface',
+});
+
+const Section = ({ letter, title, children }) => (
+  <Box xcss={cardStyle}>
+    <Stack space="space.200">
+      <Heading size="small">{`${letter}) ${title}`}</Heading>
+      {children}
+    </Stack>
+  </Box>
+);
+
+const StatusLozenge = ({ ok, pending }) =>
+  pending ? (
+    <Lozenge appearance="default">Checking</Lozenge>
+  ) : ok ? (
+    <Lozenge appearance="success">OK</Lozenge>
+  ) : (
+    <Lozenge appearance="removed">Fix needed</Lozenge>
+  );
+
+const DemoModeBadge = () => (
+  <Lozenge appearance="moved" isBold>
+    DEMO MODE
+  </Lozenge>
+);
+
+// ---------------------------------------------------------------------------
+// (a) Health check
+// ---------------------------------------------------------------------------
+
+const HealthCheck = ({ health, rovoState, onRefresh }) => {
+  const rows = [
+    ...(health?.checks ?? []),
+    {
+      id: 'rovo',
+      label: 'Rovo available on this site',
+      ok: rovoState === true,
+      pending: rovoState === null,
+      detail:
+        rovoState === true
+          ? 'rovo.isEnabled() returned true'
+          : rovoState === false
+            ? 'rovo.isEnabled() returned false'
+            : 'Checking…',
+      hint: 'Turn on Rovo for this site (Atlassian Administration → Settings → Rovo / Atlassian Intelligence), then reload.',
+    },
+  ];
+  return (
+    <Section letter="a" title="Health check">
+      {!health ? (
+        <Spinner label="Running health checks" />
+      ) : (
+        <Stack space="space.150">
+          {rows.map((c) => (
+            <Stack key={c.id} space="space.050">
+              <Inline space="space.100" alignBlock="center">
+                <StatusLozenge ok={c.ok} pending={c.pending} />
+                <Text weight="medium">{c.label}</Text>
+              </Inline>
+              <Text size="small" color="color.text.subtlest">
+                {c.detail}
+              </Text>
+              {!c.ok && !c.pending && <Text size="small" color="color.text.danger">{`How to fix: ${c.hint}`}</Text>}
+            </Stack>
+          ))}
+        </Stack>
+      )}
+      <Inline>
+        <Button appearance="subtle" onClick={onRefresh}>
+          Run checks again
+        </Button>
+      </Inline>
+    </Section>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// (b) Targets
+// ---------------------------------------------------------------------------
+
+const Targets = ({ targets, onSaved, setFlash }) => {
+  const [projects, setProjects] = useState(null);
+  const [spaces, setSpaces] = useState(null);
+  const [listError, setListError] = useState(null);
+  const [projectKey, setProjectKey] = useState(targets?.projectKey ?? null);
+  const [spaceId, setSpaceId] = useState(targets?.spaceId ?? null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    invoke('listProjects').then((r) => (r?.ok ? setProjects(r.projects) : setListError(`Jira projects: ${r?.error}`)));
+    invoke('listSpaces').then((r) => (r?.ok ? setSpaces(r.spaces) : setListError(`Confluence spaces: ${r?.error}`)));
+  }, []);
+
+  const projectOptions = (projects ?? []).map((p) => ({
+    label: `${p.name} (${p.key}) · ${p.styleLabel}`,
+    value: p.key,
+  }));
+  const spaceOptions = (spaces ?? []).map((s) => ({ label: `${s.name} (${s.key})`, value: s.id }));
+  const selectedProject = (projects ?? []).find((p) => p.key === projectKey);
+  const notCompanyManaged = selectedProject && selectedProject.style !== 'classic';
+
+  const save = async () => {
+    setSaving(true);
+    const r = await invoke('saveTargets', { projectKey, spaceId });
+    setSaving(false);
+    if (r?.ok) {
+      onSaved(r.targets);
+      setFlash({ appearance: 'success', text: `Saved: project ${r.targets.projectKey}, space ${r.targets.spaceName}.` });
+    } else {
+      setFlash({ appearance: 'error', text: r?.error ?? 'Could not save targets.' });
+    }
+  };
+
+  return (
+    <Section letter="b" title="Targets">
+      <Text>Choose where Guideword works: a company-managed Jira project for MOC work items and a Confluence space for plant knowledge.</Text>
+      {listError && <SectionMessage appearance="error">{listError}</SectionMessage>}
+      <Stack space="space.050">
+        <Label labelFor="gw-project">Jira project (with project style)</Label>
+        <Select
+          inputId="gw-project"
+          isLoading={!projects}
+          options={projectOptions}
+          value={projectOptions.find((o) => o.value === projectKey) ?? null}
+          onChange={(o) => setProjectKey(o?.value ?? null)}
+          placeholder="Choose a Jira project"
+        />
+      </Stack>
+      {notCompanyManaged && (
+        <SectionMessage appearance="warning" title="This is not a company-managed project">
+          <Text>{`${selectedProject.name} is ${selectedProject.styleLabel.toLowerCase()}. Guideword's workflow validators can only be attached to company-managed workflows. Pick a company-managed project.`}</Text>
+        </SectionMessage>
+      )}
+      <Stack space="space.050">
+        <Label labelFor="gw-space">Confluence space</Label>
+        <Select
+          inputId="gw-space"
+          isLoading={!spaces}
+          options={spaceOptions}
+          value={spaceOptions.find((o) => o.value === spaceId) ?? null}
+          onChange={(o) => setSpaceId(o?.value ?? null)}
+          placeholder="Choose a Confluence space"
+        />
+      </Stack>
+      <Inline space="space.100" alignBlock="center">
+        <Button appearance="primary" onClick={save} isDisabled={!projectKey || !spaceId || saving}>
+          {saving ? 'Saving…' : 'Save targets'}
+        </Button>
+        {targets && (
+          <Text size="small" color="color.text.subtlest">{`Saved: ${targets.projectKey} · ${targets.spaceName}`}</Text>
+        )}
+      </Inline>
+    </Section>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// (c) Demo plant
+// ---------------------------------------------------------------------------
+
+const DemoPlant = ({ targets, demo, siteUrl, onChanged }) => {
+  const [busy, setBusy] = useState(null); // 'load' | 'reset' | null
+  const [progress, setProgress] = useState(null); // 0..1
+  const [message, setMessage] = useState(null); // { appearance, title, lines[] }
+  const [failures, setFailures] = useState([]);
+  const [failedOp, setFailedOp] = useState(null); // 'load' | 'reset' | null
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const runLoad = async () => {
+    setBusy('load');
+    setFailures([]);
+    setFailedOp(null);
+    setMessage(null);
+    const created = [];
+    const warnings = [];
+    let last = null;
+    for (let i = 0; i < 25; i += 1) {
+      const r = await invoke('loadDemoNext');
+      last = r;
+      if (!r?.ok) {
+        setMessage({ appearance: 'error', title: 'Demo plant not loaded', lines: [r?.error ?? 'Unknown error'] });
+        break;
+      }
+      if (r.alreadyLoaded && i === 0) {
+        setProgress(1);
+        setMessage({ appearance: 'information', title: 'Demo plant already loaded', lines: ['Nothing was created. Use Reset demo first if you want a fresh copy.'] });
+        break;
+      }
+      created.push(...r.created);
+      warnings.push(...r.warnings);
+      setProgress(r.progress.done / r.progress.total);
+      if (r.failures.length > 0) {
+        setFailures(r.failures);
+        setFailedOp('load');
+        setMessage({
+          appearance: 'warning',
+          title: `Stopped: ${r.failures.length} item(s) failed`,
+          lines: [`Created so far: ${r.progress.done} of ${r.progress.total}. Retry creates only the missing items.`],
+        });
+        break;
+      }
+      if (r.complete) {
+        setMessage({
+          appearance: 'success',
+          title: 'Demo plant loaded',
+          lines: [`Created ${created.length} item(s): 1 parent page, 12 child pages and 4 MOC work items in total.`, ...warnings],
+        });
+        break;
+      }
+    }
+    setBusy(null);
+    onChanged();
+    return last;
+  };
+
+  const runReset = async () => {
+    setConfirmOpen(false);
+    setBusy('reset');
+    setFailures([]);
+    setFailedOp(null);
+    setMessage(null);
+    const total = Math.max(demo?.recordedCount ?? 0, 1);
+    let deleted = 0;
+    const warnings = [];
+    for (let i = 0; i < 25; i += 1) {
+      const r = await invoke('resetDemoNext');
+      if (!r?.ok) {
+        setMessage({ appearance: 'error', title: 'Reset failed', lines: [r?.error ?? 'Unknown error'] });
+        break;
+      }
+      deleted += r.deleted.length;
+      warnings.push(...r.warnings);
+      setProgress(1 - r.remaining / total);
+      if (r.failures.length > 0) {
+        setFailures(r.failures);
+        setFailedOp('reset');
+        setMessage({ appearance: 'warning', title: `Reset stopped: ${r.failures.length} item(s) could not be deleted`, lines: ['Retry reset deletes only what is still recorded.'] });
+        break;
+      }
+      if (r.complete) {
+        setMessage({ appearance: 'success', title: 'Demo reset', lines: [`Deleted ${deleted} item(s) created by Guideword. Nothing else was touched.`, ...warnings] });
+        break;
+      }
+    }
+    setBusy(null);
+    onChanged();
+  };
+
+  const state = demo?.state;
+  const canLoad = Boolean(targets?.projectKey && targets?.spaceId);
+
+  return (
+    <Section letter="c" title="Demo plant">
+      <Text>Loads the fictional Plant Alpha, Unit 200 into your targets: a parent page with 12 knowledge pages (SOPs, HAZOP nodes, relief basis, incidents, MOC procedure) and 4 MOC work items labelled moc.</Text>
+      {state ? (
+        <Stack space="space.050">
+          <Inline space="space.100" alignBlock="center">
+            <Lozenge appearance={demo.complete ? 'success' : 'inprogress'}>
+              {demo.complete ? 'Loaded' : 'Partly loaded'}
+            </Lozenge>
+            <Text>{`${demo.progress.done} of ${demo.progress.total} items · project ${state.projectKey} · space ${state.spaceName ?? state.spaceKey}`}</Text>
+          </Inline>
+          <Inline space="space.150" shouldWrap>
+            {state.parentUrl && <Link href={state.parentUrl} openNewTab>Open knowledge base</Link>}
+            {siteUrl &&
+              state.issueKeys.map((k) => (
+                <Link key={k} href={`${siteUrl}/browse/${k}`} openNewTab>
+                  {k}
+                </Link>
+              ))}
+          </Inline>
+        </Stack>
+      ) : (
+        <Inline space="space.100" alignBlock="center">
+          <Lozenge>Not loaded</Lozenge>
+          {!canLoad && <Text size="small" color="color.text.subtlest">Save targets first.</Text>}
+        </Inline>
+      )}
+      {(busy || progress !== null) && (
+        <Stack space="space.050">
+          <ProgressBar
+            ariaLabel={busy === 'reset' ? 'Reset progress' : 'Load progress'}
+            value={progress ?? 0}
+            appearance={!busy && progress === 1 ? 'success' : 'default'}
+          />
+          {busy && <Text size="small">{busy === 'load' ? 'Creating pages and work items…' : 'Deleting demo content…'}</Text>}
+        </Stack>
+      )}
+      {message && (
+        <SectionMessage appearance={message.appearance} title={message.title}>
+          {message.lines.map((l, i) => (
+            <Text key={i}>{l}</Text>
+          ))}
+          {failures.length > 0 && (
+            <List type="unordered">
+              {failures.map((f, i) => (
+                <ListItem key={i}>{`${f.key}: ${f.error}`}</ListItem>
+              ))}
+            </List>
+          )}
+        </SectionMessage>
+      )}
+      <Inline space="space.100">
+        <Button appearance="primary" onClick={runLoad} isDisabled={!canLoad || busy !== null}>
+          {failedOp === 'load' && !busy ? 'Retry failed items' : 'Load demo plant'}
+        </Button>
+        <Button
+          appearance="danger"
+          onClick={() => (failedOp === 'reset' ? runReset() : setConfirmOpen(true))}
+          isDisabled={busy !== null || !demo?.recordedCount}
+        >
+          {failedOp === 'reset' && !busy ? 'Retry reset' : 'Reset demo'}
+        </Button>
+      </Inline>
+      <ModalTransition>
+        {confirmOpen && (
+          <Modal onClose={() => setConfirmOpen(false)}>
+            <ModalHeader>
+              <ModalTitle appearance="danger">Reset the demo plant?</ModalTitle>
+            </ModalHeader>
+            <ModalBody>
+              <Text>{`This permanently deletes the ${demo?.recordedCount ?? 0} item(s) Guideword created for the demo (the knowledge base pages and the MOC work items with their subtasks). Nothing else is touched.`}</Text>
+            </ModalBody>
+            <ModalFooter>
+              <Button appearance="subtle" onClick={() => setConfirmOpen(false)}>
+                Cancel
+              </Button>
+              <Button appearance="danger" onClick={runReset}>
+                Delete demo content
+              </Button>
+            </ModalFooter>
+          </Modal>
+        )}
+      </ModalTransition>
+    </Section>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// (d) Demo mode
+// ---------------------------------------------------------------------------
+
+const DemoMode = ({ demoMode, onChange, setFlash }) => {
+  const [saving, setSaving] = useState(false);
+  const flip = async () => {
+    setSaving(true);
+    const r = await invoke('setDemoMode', { enabled: !demoMode });
+    setSaving(false);
+    if (r?.ok) onChange(r.demoMode);
+    else setFlash({ appearance: 'error', text: r?.error ?? 'Could not change demo mode.' });
+  };
+  return (
+    <Section letter="d" title="Demo mode">
+      <Inline space="space.100" alignBlock="center">
+        <Toggle id="gw-demo-mode" isChecked={demoMode} isDisabled={saving} onChange={flip} />
+        <Label labelFor="gw-demo-mode">Demo mode: one person may sign every role, including their own change</Label>
+        {demoMode && <DemoModeBadge />}
+      </Inline>
+      <Text size="small" color="color.text.subtlest">
+        Off by default. Use it only for demos and judging. In normal use the requester cannot sign their own change and each role needs its mapped person.
+      </Text>
+    </Section>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// (e) Role map
+// ---------------------------------------------------------------------------
+
+const RoleMap = ({ roles, roleMap, onSaved, setFlash }) => {
+  const [draft, setDraft] = useState(roleMap);
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    const r = await invoke('saveRoleMap', { roleMap: draft });
+    setSaving(false);
+    if (r?.ok) {
+      onSaved(r.roleMap);
+      setFlash({ appearance: 'success', text: 'Role map saved.' });
+    } else {
+      setFlash({ appearance: 'error', text: r?.error ?? 'Could not save the role map.' });
+    }
+  };
+  return (
+    <Section letter="e" title="Role map">
+      <Text>Who signs off an MOC for each role. Guideword asks for the roles that the risk level requires.</Text>
+      {roles.map((role) => (
+        <UserPicker
+          key={role.key}
+          name={role.key}
+          label={role.label}
+          placeholder="Choose a person"
+          defaultValue={roleMap[role.key] ?? undefined}
+          onChange={(user) => setDraft((d) => ({ ...d, [role.key]: user?.id ?? null }))}
+        />
+      ))}
+      <Inline>
+        <Button appearance="primary" onClick={save} isDisabled={saving}>
+          {saving ? 'Saving…' : 'Save role map'}
+        </Button>
+      </Inline>
+    </Section>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// (f) Validator setup guide
+// ---------------------------------------------------------------------------
+
+const ValidatorGuide = ({ targets }) => (
+  <Section letter="f" title="Validator setup guide">
+    <Text>Guideword adds two workflow validators. Attach them once to the workflow of your MOC project so work cannot start without authorization or finish without a complete PSSR.</Text>
+    <List type="ordered">
+      <ListItem>{`Open the project ${targets?.projectKey ?? 'you chose in Targets'} → Project settings → Workflows, then click Edit on the workflow used by your MOC work type.`}</ListItem>
+      <ListItem>Select the transition that goes into In Progress, open Rules (or Validators) and click Add rule / Add validator.</ListItem>
+      <ListItem>Choose "Guideword: authorization gate" and save it. It blocks the move until a safety review exists and every required role has signed.</ListItem>
+      <ListItem>Select the transition that goes into Done and add a second validator: choose "Guideword: PSSR gate" and save it. It blocks the move while any subtask labelled pssr is not done.</ListItem>
+      <ListItem>Click Publish (or Update workflow). Keep a backup copy if Jira offers one.</ListItem>
+      <ListItem>Test: open MOC-1 and try to move it to In Progress. You should see the Guideword message explaining what is missing.</ListItem>
+    </List>
+    <Text size="small" color="color.text.subtlest">Validators work only in company-managed projects. Team-managed projects do not support app validators.</Text>
+  </Section>
+);
+
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
+
+const App = () => {
+  const [health, setHealth] = useState(null);
+  const [rovoState, setRovoState] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const [flash, setFlash] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+
+  const runHealth = useCallback(() => {
+    setHealth(null);
+    setRovoState(null);
+    invoke('getHealth').then(setHealth);
+    // rovo.isEnabled() is the documented bridge check; any error counts as "not available".
+    rovo
+      .isEnabled()
+      .then((v) => setRovoState(v === true))
+      .catch(() => setRovoState(false));
+  }, []);
+
+  const refreshSettings = useCallback(() => {
+    invoke('getSettings')
+      .then((s) => (s?.ok ? setSettings(s) : setLoadError('Could not load settings.')))
+      .catch(() => setLoadError('Could not load settings.'));
+  }, []);
+
+  const refreshDemo = useCallback(() => {
+    invoke('getDemoStatus').then((d) => d?.ok && setSettings((s) => ({ ...s, demo: d })));
+  }, []);
+
+  useEffect(() => {
+    runHealth();
+    refreshSettings();
+  }, [runHealth, refreshSettings]);
+
+  return (
+    <Stack space="space.300">
+      {/* Jira already shows the module title "Guideword setup" above this page. */}
+      {settings?.demoMode && (
+        <Inline>
+          <DemoModeBadge />
+        </Inline>
+      )}
+      <Text>AI Management of Change for Plant Alpha, Unit 200. Work through the sections from top to bottom.</Text>
+      {flash && (
+        <SectionMessage appearance={flash.appearance}>
+          <Text>{flash.text}</Text>
+        </SectionMessage>
+      )}
+      {loadError && <SectionMessage appearance="error">{loadError}</SectionMessage>}
+      <HealthCheck health={health} rovoState={rovoState} onRefresh={runHealth} />
+      {!settings ? (
+        <Spinner label="Loading settings" />
+      ) : (
+        <>
+          <Targets
+            targets={settings.targets}
+            onSaved={(t) => setSettings((s) => ({ ...s, targets: t }))}
+            setFlash={setFlash}
+          />
+          <DemoPlant targets={settings.targets} demo={settings.demo} siteUrl={health?.siteUrl} onChanged={refreshDemo} />
+          <DemoMode
+            demoMode={settings.demoMode}
+            onChange={(v) => setSettings((s) => ({ ...s, demoMode: v }))}
+            setFlash={setFlash}
+          />
+          <RoleMap
+            roles={settings.roles}
+            roleMap={settings.roleMap}
+            onSaved={(m) => setSettings((s) => ({ ...s, roleMap: m }))}
+            setFlash={setFlash}
+          />
+          <ValidatorGuide targets={settings.targets} />
+        </>
+      )}
+    </Stack>
+  );
+};
+
+ForgeReconciler.render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);

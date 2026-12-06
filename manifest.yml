@@ -1,20 +1,48 @@
 modules:
+  # Admin page: Jira settings → Apps → "Guideword setup".
   jira:adminPage:
-    - key: guideword-hello-world-admin-page
-      resource: main
+    - key: guideword-setup
+      resource: setup
       resolver:
         function: resolver
       render: native
-      title: guideword
+      title: Guideword setup
   function:
     - key: resolver
       handler: index.handler
 resources:
-  - key: main
-    path: src/frontend/index.jsx
+  - key: setup
+    path: src/frontend/setup.jsx
+
+permissions:
+  scopes:
+    # GET /rest/api/3/myself (health check)
+    - read:jira-user
+    # GET /rest/api/3/mypermissions, /rest/api/3/project/search,
+    # /rest/api/3/issue/createmeta/{project}/issuetypes
+    - read:jira-work
+    # POST /rest/api/3/issue, DELETE /rest/api/3/issue/{key},
+    # PUT /rest/api/3/issue/{key}/properties/guideword
+    - write:jira-work
+    # GET /wiki/api/v2/spaces
+    - read:space:confluence
+    # POST /wiki/api/v2/pages
+    - write:page:confluence
+    # DELETE /wiki/api/v2/pages/{id} (trash + purge)
+    - delete:page:confluence
+    # POST /wiki/rest/api/content/{id}/label (no v2 equivalent for adding labels)
+    - write:confluence-content
+    # @forge/kvs (settings, role map, demo mode, demo state)
+    - storage:app
+
 app:
   runtime:
     name: nodejs24.x
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/424e548f-1764-4443-a7ef-608aa12d1336
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
