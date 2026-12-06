@@ -13,6 +13,8 @@ import {
 } from '../lib/settings';
 import { getDemoStatus, loadNext, resetNext } from '../demo/loader';
 import { projectStyleLabel } from '../demo/plan';
+import { changeTextOf, gatherContext } from '../context/gather';
+import { pssrTemplate, ruleFloor } from '../engine/rules';
 
 /**
  * Resolvers for the "Guideword setup" admin page.
@@ -209,5 +211,50 @@ resolver.define(
 
 resolver.define('loadDemoNext', adminOnly(async () => loadNext()));
 resolver.define('resetDemoNext', adminOnly(async () => resetNext()));
+
+// ---------------------------------------------------------------------------
+// Diagnostics (admin only, read only): context engine + rule floor on one work item
+// ---------------------------------------------------------------------------
+
+resolver.define(
+  'runContextCheck',
+  adminOnly(async ({ payload }) => {
+    const ctx = await gatherContext(payload?.issueKey);
+    if (!ctx.ok) return { ok: false, error: ctx.error, warnings: ctx.warnings ?? [] };
+    const floor = ruleFloor({
+      changeType: ctx.intake.changeType,
+      tags: ctx.tags,
+      text: changeTextOf(ctx),
+      temporary: ctx.intake.temporary,
+      contextPages: ctx.pages,
+    });
+    const pssr = pssrTemplate(ctx.intake.changeType, ctx.tags, {
+      reliefBasis: ctx.pages.some((p) => p.labels.includes('relief-basis')),
+    });
+    console.log(
+      `Context check ${ctx.issueKey}: tags=[${ctx.tags.join(', ')}] pages=[${ctx.pages
+        .map((p) => p.title)
+        .join(' | ')}] procedure=${ctx.mocProcedure ? 'yes' : 'no'} related=[${ctx.relatedMocs
+        .map((r) => r.key)
+        .join(', ')}] floor=${floor.floor} reasons=[${floor.reasons.join(' | ')}] bytes=${ctx.stats.bytes} ms=${
+        ctx.stats.ms
+      } warnings=${ctx.warnings.length}`
+    );
+    return {
+      ok: true,
+      issueKey: ctx.issueKey,
+      summary: ctx.issue.summary,
+      tags: ctx.tags,
+      knowledgeSpace: ctx.knowledgeSpace,
+      pages: ctx.pages.map((p) => ({ title: p.title, url: p.url, labels: p.labels, tagsMentioned: p.tagsMentioned })),
+      mocProcedure: ctx.mocProcedure ? { title: ctx.mocProcedure.title, url: ctx.mocProcedure.url } : null,
+      relatedMocs: ctx.relatedMocs,
+      floor,
+      pssr,
+      warnings: ctx.warnings,
+      stats: ctx.stats,
+    };
+  })
+);
 
 export const handler = resolver.getDefinitions();

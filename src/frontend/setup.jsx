@@ -21,6 +21,7 @@ import ForgeReconciler, {
   Spinner,
   Stack,
   Text,
+  Textfield,
   Toggle,
   UserPicker,
   xcss,
@@ -30,7 +31,7 @@ import { invoke, rovo } from '@forge/bridge';
 /**
  * Guideword setup (Jira admin page).
  * Sections: (a) Health check, (b) Targets, (c) Demo plant, (d) Demo mode, (e) Role map,
- * (f) Validator setup guide. All writes go through admin-checked resolvers.
+ * (f) Validator setup guide, (g) Context check. All writes go through admin-checked resolvers.
  */
 
 // ---------------------------------------------------------------------------
@@ -469,6 +470,110 @@ const ValidatorGuide = ({ targets }) => (
 );
 
 // ---------------------------------------------------------------------------
+// (g) Context check (diagnostics, admin only, read only)
+// ---------------------------------------------------------------------------
+
+const ContextCheck = ({ defaultKey }) => {
+  const [issueKey, setIssueKey] = useState(defaultKey ?? '');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+
+  useEffect(() => {
+    if (defaultKey && !issueKey) setIssueKey(defaultKey);
+  }, [defaultKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const run = async () => {
+    setBusy(true);
+    setResult(null);
+    try {
+      setResult(await invoke('runContextCheck', { issueKey: issueKey.trim() }));
+    } catch {
+      setResult({ ok: false, error: 'The check failed. Check forge logs for details.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section letter="g" title="Context check">
+      <Text>Runs the context engine and the rule floor on one MOC work item, without changing anything. Use it to confirm that Guideword finds the right plant documents.</Text>
+      <Inline space="space.100" alignBlock="end">
+        <Stack space="space.050">
+          <Label labelFor="gw-context-key">Work item key</Label>
+          <Textfield
+            id="gw-context-key"
+            width={160}
+            value={issueKey}
+            placeholder="GWS-6"
+            onChange={(e) => setIssueKey(e.target.value)}
+          />
+        </Stack>
+        <Button appearance="primary" onClick={run} isDisabled={busy || !issueKey.trim()}>
+          {busy ? 'Checking…' : 'Run context check'}
+        </Button>
+      </Inline>
+      {busy && <Spinner label="Gathering context" />}
+      {result && !result.ok && (
+        <SectionMessage appearance="error" title="Context check failed">
+          <Text>{result.error}</Text>
+        </SectionMessage>
+      )}
+      {result?.ok && (
+        <Stack space="space.150">
+          <Inline space="space.100" alignBlock="center">
+            <Text weight="bold">{`${result.issueKey}: rule floor`}</Text>
+            <Lozenge appearance={result.floor.floor === 'LOW' ? 'success' : result.floor.floor === 'MEDIUM' ? 'moved' : 'removed'} isBold>
+              {result.floor.floor}
+            </Lozenge>
+          </Inline>
+          {result.floor.reasons.length > 0 && (
+            <List type="unordered">
+              {result.floor.reasons.map((r) => (
+                <ListItem key={r}>{r}</ListItem>
+              ))}
+            </List>
+          )}
+          <Text>{`Tags: ${result.tags.join(', ') || 'none'} · Space: ${result.knowledgeSpace ?? 'whole site'} · ${result.stats.bytes} bytes in ${result.stats.ms} ms`}</Text>
+          <Text weight="bold">{`Plant documents (${result.pages.length})`}</Text>
+          <List type="ordered">
+            {result.pages.map((p) => (
+              <ListItem key={p.url ?? p.title}>
+                {p.url ? <Link href={p.url} openNewTab>{p.title}</Link> : p.title}
+                {` — ${p.labels.join(', ')} · mentions ${p.tagsMentioned.join(', ')}`}
+              </ListItem>
+            ))}
+          </List>
+          <Text>{`MOC procedure: ${result.mocProcedure?.title ?? 'not found'}`}</Text>
+          <Text weight="bold">{`Related MOCs (${result.relatedMocs.length})`}</Text>
+          {result.relatedMocs.length > 0 ? (
+            <List type="unordered">
+              {result.relatedMocs.map((m) => (
+                <ListItem key={m.key}>{`${m.key} ${m.summary} (${m.status ?? 'unknown status'}) · shares ${m.sharedTags.join(', ') || 'text match'}`}</ListItem>
+              ))}
+            </List>
+          ) : (
+            <Text>None</Text>
+          )}
+          <Text weight="bold">{`PSSR template (${result.pssr.length} items)`}</Text>
+          <List type="unordered">
+            {result.pssr.map((i) => (
+              <ListItem key={i.title}>{`${i.title} — ${i.oshaRef}`}</ListItem>
+            ))}
+          </List>
+          {result.warnings.length > 0 && (
+            <SectionMessage appearance="warning" title="Warnings">
+              {result.warnings.map((w) => (
+                <Text key={w}>{w}</Text>
+              ))}
+            </SectionMessage>
+          )}
+        </Stack>
+      )}
+    </Section>
+  );
+};
+
+// ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
 
@@ -543,6 +648,7 @@ const App = () => {
             setFlash={setFlash}
           />
           <ValidatorGuide targets={settings.targets} />
+          <ContextCheck defaultKey={settings.demo?.state?.issueKeys?.[0] ?? ''} />
         </>
       )}
     </Stack>

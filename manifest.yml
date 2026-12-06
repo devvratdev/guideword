@@ -32,6 +32,10 @@ permissions:
     - delete:page:confluence
     # POST /wiki/rest/api/content/{id}/label (no v2 equivalent for adding labels)
     - write:confluence-content
+    # GET /wiki/rest/api/search (CQL, context engine)
+    - search:confluence
+    # GET /wiki/api/v2/pages/{id}?body-format=storage&include-labels=true (context engine)
+    - read:page:confluence
     # @forge/kvs (settings, role map, demo mode, demo state)
     - storage:app
 
