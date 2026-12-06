@@ -15,7 +15,8 @@ AI Management of Change for process plants: reviews every change against the pla
 ## Category and bonus prizes
 
 - **Category:** Apps for Specialized Industries
-- **Bonus prizes:** Best Agents · Best app with Atlassian MCP
+- **Bonus prize:** Best Agents. The Devpost form allows only **one** bonus per entry, so the saved draft (2026-12-07) selects *Best Agents - Rovo/Assignable agents*. The MCP write-up is included in the technology-requirement answer.
+- **Where things went in the Devpost form:** Story → *About the project*. Installation link → its own field (too long for *Try it out*, which allows 255 characters). Privacy policy URL → end of *Testing instructions* (the form has no field for it). Bonus write-ups → appended to *Explain how your project meets the main technology requirement*.
 
 ## Links
 
