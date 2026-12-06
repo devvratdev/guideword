@@ -16,6 +16,8 @@ import {
   rankPages,
 } from './rank.js';
 import { byteLength } from '../engine/validate.js';
+import { RELIEF_BASIS_LABEL } from '../engine/rules.js';
+import { knownPages } from './knownPages.js';
 
 /**
  * gatherContext(issueKey) — everything the safety review needs about one MOC work item.
@@ -42,6 +44,7 @@ const defaultDeps = {
   jira: jiraAsUser,
   confluence: confluenceAsApp,
   getTargets,
+  knownPages,
   timeoutMs: CALL_TIMEOUT_MS,
 };
 
@@ -139,7 +142,7 @@ export async function gatherContext(issueKey, deps = {}) {
     d.confluence(route`/wiki/rest/api/search?cql=${q}&limit=${String(limit)}`);
 
   const anyTag = queryTags.map(phrase).join(' OR ');
-  const [tagResults, reliefRes, procRes, jqlRes] = await Promise.all([
+  const [tagResults, reliefRes, procRes, jqlRes, known] = await Promise.all([
     Promise.all(
       queryTags.map((tag) => call(`Confluence search ${tag}`, () => cql(`type = page${inSpace} AND ${phrase(tag)}`)))
     ),
@@ -158,6 +161,8 @@ export async function gatherContext(issueKey, deps = {}) {
           )
         )
       : null,
+    // Pages Guideword created in this space (demo plant): read directly in case search lags.
+    spaceKey && d.knownPages ? Promise.resolve(d.knownPages(spaceKey)).catch(() => []) : [],
   ]);
 
   const hitsOf = (res) =>
@@ -166,17 +171,8 @@ export async function gatherContext(issueKey, deps = {}) {
       .filter((h) => h.id);
   const hitsByTag = Object.fromEntries(queryTags.map((t, i) => [t, hitsOf(tagResults[i])]));
   const reliefIds = hitsOf(reliefRes).map((h) => h.id);
-  const procedureHit = hitsOf(procRes)[0] ?? null;
-  if (procRes?.ok && !procedureHit) {
-    warnings.push(`No page labelled "moc-procedure"${spaceKey ? ` in space ${spaceKey}` : ''}. Load the demo plant or label your MOC procedure page.`);
-  }
+  let procedureHit = hitsOf(procRes)[0] ?? null;
 
-  // 3. Fetch candidate pages (+ the procedure) in parallel -------------------------------
-  const candidates = rankCandidates(hitsByTag, {
-    pinned: reliefIds,
-    exclude: procedureHit ? [procedureHit.id] : [],
-    max: MAX_CANDIDATES,
-  });
   const fetchPage = async (id) => {
     const res = await call(`Confluence page ${id}`, () =>
       d.confluence(route`/wiki/api/v2/pages/${id}?body-format=storage&include-labels=true`)
@@ -193,9 +189,52 @@ export async function gatherContext(issueKey, deps = {}) {
       text,
     };
   };
+
+  // 2b. Search-index safety net: merge Guideword's own pages that the search has not returned.
+  const pageCache = new Map();
+  const searchedIds = new Set([
+    ...Object.values(hitsByTag).flat().map((h) => h.id),
+    ...reliefIds,
+    ...(procedureHit ? [procedureHit.id] : []),
+  ]);
+  const unseen = (Array.isArray(known) ? known : []).filter((p) => p?.id && !searchedIds.has(p.id));
+  if (unseen.length) {
+    const read = (await Promise.all(unseen.map((p) => fetchPage(p.id)))).filter(Boolean);
+    let added = 0;
+    for (const p of read) {
+      pageCache.set(p.id, p);
+      const body = `${p.title}\n${p.text}`;
+      if (!procedureHit && p.labels.includes('moc-procedure')) {
+        procedureHit = { id: p.id, title: p.title };
+        added += 1;
+        continue;
+      }
+      const mentioned = findTags(body, queryTags);
+      if (!mentioned.length) continue;
+      added += 1;
+      for (const t of mentioned) hitsByTag[t] = [...(hitsByTag[t] ?? []), { id: p.id, title: p.title }];
+      if (p.labels.includes(RELIEF_BASIS_LABEL)) reliefIds.push(p.id);
+    }
+    if (added) {
+      warnings.push(
+        `Confluence search has not indexed ${added} new Guideword page(s) yet; they were read directly.`
+      );
+    }
+  }
+  if (procRes?.ok && !procedureHit) {
+    warnings.push(`No page labelled "moc-procedure"${spaceKey ? ` in space ${spaceKey}` : ''}. Load the demo plant or label your MOC procedure page.`);
+  }
+
+  // 3. Fetch candidate pages (+ the procedure) in parallel -------------------------------
+  const candidates = rankCandidates(hitsByTag, {
+    pinned: reliefIds,
+    exclude: procedureHit ? [procedureHit.id] : [],
+    max: MAX_CANDIDATES,
+  });
+  const fetchCached = (id) => (pageCache.has(id) ? pageCache.get(id) : fetchPage(id));
   const [fetched, procedurePage] = await Promise.all([
-    Promise.all(candidates.map(fetchPage)),
-    procedureHit ? fetchPage(procedureHit.id) : null,
+    Promise.all(candidates.map(fetchCached)),
+    procedureHit ? fetchCached(procedureHit.id) : null,
   ]);
 
   const pages = rankPages(

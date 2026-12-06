@@ -754,8 +754,9 @@ const GatesSection = ({ gate }) => (
 const RovoUnavailable = () => (
   <SectionMessage appearance="warning" title="Rovo is not available on this site">
     <Text>
-      The AI safety review runs in Rovo chat. Ask an organization admin to turn on Rovo in Atlassian Administration (Apps → Rovo),
-      then reload this page. You can still fill in the intake and track sign-offs.
+      The AI safety review runs in Rovo chat, and Rovo is not active on this site yet. An organization admin can add it in
+      Atlassian Administration → Apps (on some plans Rovo comes with the Teamwork Collection), then reload this page. You can
+      still fill in the intake and track sign-offs.
     </Text>
   </SectionMessage>
 );

@@ -252,3 +252,64 @@ describe('ranking and budget', () => {
     expect(ctx.warnings[0]).toMatch(/Context shortened/);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Search-index lag on a fresh site (found in the B8 clean-site test)
+// ---------------------------------------------------------------------------
+import { knownPagesFromState } from '../../src/context/knownPages.js';
+
+describe('gatherContext when Confluence search has not indexed the demo pages yet', () => {
+  const knownAll = () => confluencePages.map((p, i) => ({ key: p.key, id: String(1000 + i), labels: p.labels }));
+  const emptySearch = { '/wiki/rest/api/search': () => ok({ results: [] }) };
+
+  it('reads Guideword pages directly: same pages, procedure and HIGH floor as with search', async () => {
+    const deps = { ...fakeSite({ overrides: emptySearch }), knownPages: async () => knownAll() };
+    const ctx = await gatherContext('GWS-6', deps);
+    const withSearch = await gatherContext('GWS-6', fakeSite());
+    expect(ctx.ok).toBe(true);
+    expect(titles(ctx)).toEqual(
+      expect.arrayContaining(['HAZOP Node 2: C-201 + E-202', 'PSV-205 relief sizing basis', 'INC-2023-014 High pressure excursion in C-201'])
+    );
+    expect(titles(ctx)[0]).toBe('PSV-205 relief sizing basis');
+    expect(new Set(titles(ctx))).toEqual(new Set(titles(withSearch)));
+    expect(ctx.mocProcedure.title).toBe('Plant Alpha MOC Procedure v3');
+    expect(ctx.warnings.some((w) => /not indexed .* page\(s\) yet; they were read directly/.test(w))).toBe(true);
+    expect(ctx.warnings.some((w) => /moc-procedure/.test(w))).toBe(false);
+    const floor = ruleFloor({ changeType: 'SETPOINT', tags: ctx.tags, text: `${ctx.issue.summary}\n${ctx.issue.description}`, temporary: false, contextPages: ctx.pages });
+    expect(floor.floor).toBe('HIGH');
+    expect(floor.reasons.some((r) => /in the PSV-205 relief sizing basis/.test(r))).toBe(true);
+    // Each page is read at most once (cache shared with the candidate fetch).
+    const pageReads = deps.calls.filter((c) => /\/wiki\/api\/v2\/pages\/\d+/.test(c));
+    expect(pageReads.length).toBe(new Set(pageReads).size);
+  });
+
+  it('adds nothing and no warning when search already found every known page', async () => {
+    const deps = { ...fakeSite(), knownPages: async () => knownAll() };
+    const ctx = await gatherContext('GWS-6', deps);
+    const withSearch = await gatherContext('GWS-6', fakeSite());
+    expect(titles(ctx)).toEqual(titles(withSearch));
+    expect(ctx.warnings.filter((w) => /not indexed/.test(w))).toEqual([]);
+  });
+
+  it('survives a failing knownPages lookup and unreadable known pages', async () => {
+    const boom = { ...fakeSite({ overrides: emptySearch }), knownPages: async () => { throw new Error('kvs down'); } };
+    const a = await gatherContext('GWS-6', boom);
+    expect(a.ok).toBe(true);
+    expect(a.pages).toEqual([]);
+    const missing = { ...fakeSite({ overrides: emptySearch }), knownPages: async () => [{ key: 'x', id: '999999', labels: [] }] };
+    const b = await gatherContext('GWS-6', missing);
+    expect(b.ok).toBe(true);
+    expect(b.pages).toEqual([]);
+  });
+
+  it('knownPagesFromState returns only pages recorded for the configured space', () => {
+    const state = { spaceKey: 'OOP', pages: { 'psv-205-relief-basis': 4242, 'moc-procedure': '77', bogus: 'abc' } };
+    expect(knownPagesFromState(state, 'OOP')).toEqual([
+      { key: 'psv-205-relief-basis', id: '4242', labels: ['relief-basis'] },
+      { key: 'moc-procedure', id: '77', labels: ['moc-procedure'] },
+    ]);
+    expect(knownPagesFromState(state, 'ENGS')).toEqual([]);
+    expect(knownPagesFromState(null, 'OOP')).toEqual([]);
+    expect(knownPagesFromState(state, null)).toEqual([]);
+  });
+});

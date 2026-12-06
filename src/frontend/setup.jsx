@@ -93,7 +93,7 @@ const HealthCheck = ({ health, rovoState, onRefresh }) => {
           : rovoState === false
             ? 'rovo.isEnabled() returned false'
             : 'Checking…',
-      hint: 'Turn on Rovo for this site (Atlassian Administration → Settings → Rovo / Atlassian Intelligence), then reload.',
+      hint: 'Rovo is not active on this site. In Atlassian Administration → Apps, check that Rovo is part of your plan (on some plans it comes with the Teamwork Collection) and not blocked under AI and Rovo → Access, then reload.',
     },
   ];
   return (
@@ -487,7 +487,7 @@ const ValidatorGuide = ({ targets, testKey }) => (
       <ListItem>{`Open the project ${targets?.projectKey ?? 'you chose in Targets'} → Project settings (Space settings) → Workflows, then click Edit workflow on the workflow used by your MOC work type.`}</ListItem>
       <ListItem>If the workflow has no In Progress status, add the existing status In Progress and a transition from To Do to In Progress (for example "Start implementation").</ListItem>
       <ListItem>Select the transition INTO In Progress. In the side panel under Rules, click + next to "Validate details" and choose "Guideword: authorization gate". It blocks the move until the AI safety review is saved and every required role has signed.</ListItem>
-      <ListItem>Select the transition INTO Done. Add "Guideword: authorization gate" again, then "Guideword: PSSR gate". Both are needed here: many workflows allow To Do → Done directly, and the authorization gate on Done closes that shortcut. The PSSR gate blocks Done while any subtask labelled pssr is not done.</ListItem>
+      <ListItem>Select the transition INTO Done (the Text view lists every transition). If its From statuses has only To Do, add In Progress. Then add "Guideword: authorization gate" again, then "Guideword: PSSR gate". Both are needed here: many workflows allow To Do → Done directly, and the authorization gate on Done closes that shortcut. The PSSR gate blocks Done while any subtask labelled pssr is not done.</ListItem>
       <ListItem>If the Done transition can start from any status ("Any status" / global), the two Done validators still cover it.</ListItem>
       <ListItem>Click Update workflow. Keep a backup copy if Jira offers one.</ListItem>
       <ListItem>{`Test: open ${testKey || 'a demo MOC'} and move it to In Progress, then to Done. Jira shows the Guideword message that explains what is missing (missing sign-offs or open PSSR items).`}</ListItem>
@@ -531,7 +531,7 @@ const ContextCheck = ({ defaultKey }) => {
             id="gw-context-key"
             width={160}
             value={issueKey}
-            placeholder="GWS-6"
+            placeholder="ABC-1"
             onChange={(e) => setIssueKey(e.target.value)}
           />
         </Stack>

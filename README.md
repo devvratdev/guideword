@@ -8,7 +8,9 @@ Built on Atlassian Forge (UI Kit, Node runtime) for Codegeist 2026 · Apps for S
 
 ## 1. Install
 
-You need a Jira Cloud site where you are a **Jira administrator**, with **Rovo turned on**. Confluence on the same site is strongly recommended.
+You need a Jira Cloud site where you are a **Jira administrator**, with **Rovo active** (the setup page's health check tells you). Confluence on the same site is strongly recommended. You also need one **company-managed** Jira project; if the site has none, create one first (any business template, for example *Task tracking*). The setup page lists each project with its style.
+
+> A brand-new free developer site may not include Rovo yet. In Atlassian Administration → **Apps**, Rovo agents come with some plans (for example the Teamwork Collection). Everything except the AI review works without Rovo.
 
 1. Open the **installation link** from our submission.
 2. Choose your site, select **Jira**, and also select **Confluence** when it is offered. Confluence is optional for the app, but the demo plant and the cited plant documents need it.
@@ -18,12 +20,12 @@ You need a Jira Cloud site where you are a **Jira administrator**, with **Rovo t
 
 ## 2. Three-minute judge path (setup + demo plant)
 
-1. **Jira settings (gear icon) → Apps** → in the left menu under *Apps*, **Guideword setup**.
+1. **Jira settings (gear icon) → Marketplace apps** (called *Apps* on some sites) → in the left menu under *Apps*, **Guideword setup**.
 2. **a) Health check**: all four rows should say **OK** (Jira API, Confluence, Jira administrator, Rovo).
 3. **b) Targets**: pick a **company-managed** Jira project for MOCs and a Confluence space for plant knowledge → **Save targets**. Use a test project, because step 4 changes its workflow.
 4. **c) Demo plant** → **Load demo plant**. In about 30 s it creates 1 parent page + 12 knowledge pages (SOPs, HAZOP nodes, PSV-205 relief sizing basis, incidents, MOC procedure) and 4 MOC work items labelled `moc`. Running it again creates nothing new; **Reset demo** deletes only what Guideword created.
 5. **d) Demo mode** → turn the toggle **ON**. A yellow **DEMO MODE** badge appears. Demo mode is **OFF on every new install**. While it is on, one person may sign every role, including their own change, so a single judge can run the whole flow. In normal use the requester can never sign their own change, and each role needs the person mapped in **e) Role map**.
-6. Open the first demo MOC (shown under *Demo plant*, e.g. `ABC-1` *Raise E-202 steam via FCV-207…*) and scroll to the **Guideword safety review** panel. If you don't see it, use the work item's **Apps** button to open it.
+6. Open the first demo MOC (shown under *Demo plant*, e.g. `ABC-1` *Raise E-202 steam via FCV-207…*) and scroll to the **Guideword safety review** panel. The first time, open it from the **app actions** button next to the work item title (four-squares icon) → **Guideword safety review**.
 7. Click **Run AI safety review**. Rovo chat opens with the Guideword agent and the prompt already sent. Rovo asks you to **confirm** each write ("Please review" card): confirm **save-safety-review**, then **Confirm selected** again for **create-pssr-items**.
 8. The panel updates by itself. You'll see **High risk** (the AI's 4×3 plus the rule floor *"E-202, FCV-207 and C-201 are in the PSV-205 relief sizing basis"*), 4 cited hazards, 3 required sign-offs, 8 PSSR subtasks and both gates **Blocked**.
 9. Sign the roles in the panel (**Sign** → confirm), then try the workflow (section 3). The project tab **MOC Register** (in the project's top tabs, or under *More*) lists every MOC with risk, gates, sign-offs and temporary expiry. One demo MOC is an **OVERDUE** temporary change.
@@ -35,7 +37,7 @@ Workflow validators can be attached only to **company-managed** (classic) workfl
 1. Open your MOC project → **Project settings** (shown as *Space settings*) → **Workflows** → **Edit workflow** on the workflow used by your MOC work type.
 2. If there is no **In Progress** status: **Add status** → existing status *In Progress*, then **Add Transition** from *To Do* to *In Progress* (for example "Start implementation").
 3. Select the transition **into In Progress**. In the side panel under **Rules**, click **+** next to **Validate details** → choose **Guideword: authorization gate** → add it.
-4. Select the transition **into Done**. Add **Guideword: authorization gate** again, then **Guideword: PSSR gate**. The authorization gate is needed on Done too, because most workflows allow *To Do → Done* directly; this closes that shortcut.
+4. Select the transition **into Done** (the **Text** view lists every transition). If its *From statuses* has only *To Do*, add *In Progress* so started work can be closed. Add **Guideword: authorization gate** again, then **Guideword: PSSR gate**. The authorization gate is needed on Done too, because most workflows allow *To Do → Done* directly; this closes that shortcut.
 5. Click **Update workflow**.
 6. Test on the demo MOC: move it to *In Progress* → Jira refuses with *"Guideword: missing sign-off from Process engineer, Operations…"*. After every sign-off it is allowed. Moving it to *Done* is refused while PSSR subtasks are open (*"Guideword: 8 PSSR item(s) still open: …"*).
 
@@ -76,7 +78,8 @@ The single source of truth is the Jira issue property `guideword` (schema versio
 
 | Symptom | Fix |
 | --- | --- |
-| Health check: **Rovo available — Fix needed**, or the panel says *Rovo is not available* | Turn on Rovo for the site (Atlassian Administration → Settings → Rovo / Atlassian Intelligence), then reload. The intake, sign-offs, register and validators still work without Rovo; only the AI review needs it. |
+| Health check: **Rovo available — Fix needed**, or the panel says *Rovo is not available* | Rovo is not active on the site. In Atlassian Administration → **Apps**, check that your plan includes Rovo (on some plans it comes with the Teamwork Collection) and that it is not blocked under **AI and Rovo → Access**, then reload. The intake, sign-offs, register and validators still work without Rovo; only the AI review needs it. |
+| Review cites no plant pages right after **Load demo plant** | Not expected any more: Confluence search can take minutes to index new pages, so Guideword reads its own demo pages directly until it does. **g) Context check** shows what the review will see. |
 | Health check: **Confluence — Fix needed**, or *Confluence is not reachable* in the panel | Confluence isn't on the Guideword installation. Add it (see section 1). Without Confluence you can still save a Jira project in Targets; reviews then cite only *engineering judgment*, and the demo plant can't be loaded. |
 | **Load demo plant** is disabled | Save both a Jira project and a Confluence space in **b) Targets**. |
 | The validators don't appear in the workflow editor | The project is team-managed. Use a company-managed project. |

@@ -4,6 +4,7 @@ import { confluenceAsApp, describeError, jiraAsUser } from '../lib/http';
 import { getDemoMode, getRoleMap, getTargets } from '../lib/settings';
 import { adfToText, stripHtml } from '../context/text.js';
 import { findTags } from '../engine/tags.js';
+import { knownPages } from '../context/knownPages.js';
 import { RELIEF_BASIS_LABEL } from '../engine/rules.js';
 import { checkPropertySize } from '../engine/validate.js';
 import { PROPERTY_KEY } from '../actions/jira.js';
@@ -181,7 +182,7 @@ async function readReliefPages(tags, spaceKey) {
   const hits = (search.body?.results ?? [])
     .map((r) => ({ id: String(r?.content?.id ?? ''), title: r?.content?.title ?? r?.title ?? '' }))
     .filter((h) => /^\d+$/.test(h.id));
-  if (!hits.length) return { ok: true, pages: [], checked: true };
+  if (!hits.length) return readKnownReliefPage(queryTags, spaceKey);
 
   const top = hits[0];
   let tagsMentioned = null;
@@ -202,6 +203,29 @@ async function readReliefPages(tags, spaceKey) {
     ...(i === 0 && tagsMentioned ? { tagsMentioned } : {}),
   }));
   return { ok: true, pages, checked: true };
+}
+
+/**
+ * Search found nothing: if Guideword created a relief-basis page in this space (demo plant), read
+ * it directly. New pages can take minutes to reach the Confluence search index.
+ */
+async function readKnownReliefPage(queryTags, spaceKey) {
+  const relief = (await knownPages(spaceKey)).find((p) => p.labels.includes(RELIEF_BASIS_LABEL));
+  if (!relief) return { ok: true, pages: [], checked: true };
+  try {
+    const page = await withTimeout(
+      confluenceAsApp(route`/wiki/api/v2/pages/${relief.id}?body-format=storage`),
+      CALL_TIMEOUT_MS,
+      'Confluence page'
+    );
+    if (!page.ok) return { ok: true, pages: [], checked: true };
+    const title = String(page.body?.title ?? '');
+    const tagsMentioned = findTags(`${title}\n${stripHtml(page.body?.body?.storage?.value ?? '')}`, queryTags);
+    if (!tagsMentioned.length) return { ok: true, pages: [], checked: true };
+    return { ok: true, pages: [{ title, labels: [RELIEF_BASIS_LABEL], tagsMentioned }], checked: true };
+  } catch {
+    return { ok: true, pages: [], checked: true };
+  }
 }
 
 async function settings() {
