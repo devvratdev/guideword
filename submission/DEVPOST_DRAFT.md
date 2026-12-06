@@ -76,7 +76,7 @@ Guideword is a single Forge app (UI Kit, Node.js 24 runtime, arm64) that require
 
 **The server never trusts the agent.** `save-safety-review` re-gathers the context on the server, recomputes the floor, keeps only citations that point to pages it actually fetched (or to a Confluence page in the knowledge space or a Jira issue on the same site), and saves anything else as *engineering judgment*. Identity always comes from the Forge invocation context, never from action inputs.
 
-**APIs.** Jira REST (issues, subtasks, issue properties, `/rest/api/3/search/jql`, bulkfetch, comments) and Confluence REST (CQL search via `/wiki/rest/api/search`, pages via `/wiki/api/v2/pages`, v1 labels). 11 OAuth scopes, each checked against the Forge docs. No `permissions.external`.
+**APIs.** Jira REST (issues, subtasks, issue properties, `/rest/api/3/search/jql`, bulkfetch, comments) and Confluence REST (CQL search via `/wiki/rest/api/search`, pages via `/wiki/api/v2/pages`, v1 labels). 10 OAuth scopes, each checked against the Forge docs. No `permissions.external`.
 
 **Quality.** 600 unit tests (Vitest) across 14 files, eslint clean, `forge lint` clean. Deployed to production (2.2.0) and installed from the installation link on a second, clean site.
 
@@ -154,7 +154,7 @@ Guideword declares a **`rovo:mcp`** module, *Guideword MCP*, that exposes the ap
 
 The MCP tools are the same Forge action handlers the Rovo agent uses, so an MCP client gets the same answers and the same safety properties. The tools are **read-only**: writes stay behind the Rovo agent's confirmation cards and the panel's human sign-offs. The user's identity comes from the Forge invocation context, and Jira data is read as that user, so Jira permissions apply. Tool descriptions mark returned page and work-item text as untrusted data. The app also declares the `app.rovo` metadata (tag, description, keywords) that `rovo:mcp` and `rovo:skill` require from January 2027.
 
-*Honest status:* the module is deployed in production, and we exercised the three tools through the Guideword Rovo agent. Calling them from an external MCP client needs extra site-admin settings for Rovo Studio / MCP exposure, which we have not yet tested end-to-end. **[UPDATE this sentence if you test an external MCP client before submitting.]**
+*Honest status:* the module is deployed in production, and we exercised the three tools through the Guideword Rovo agent. Calling them from an external MCP client needs extra site-admin settings for Rovo Studio / MCP exposure, which we have not yet tested end-to-end.
 
 ## Testing instructions for judges
 
