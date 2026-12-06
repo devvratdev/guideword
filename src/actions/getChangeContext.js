@@ -1,6 +1,7 @@
 import { changeTextOf, gatherContext } from '../context/gather';
 import { pssrTemplate, ruleFloor } from '../engine/rules';
 import { GUIDEWORDS } from '../engine/validate';
+import { readIssueWithSubtasks } from './jira';
 import { roleName } from './reviewModel';
 import { MISSING_KEY, UNTRUSTED_NOTICE, citableSources, fail, resolveIssueKey } from './shared';
 
@@ -27,7 +28,7 @@ export const REVIEW_STEPS = Object.freeze([
   'Choose severity (1-5) and likelihood (1-5) for the worst credible hazard using riskMatrix and the plant MOC procedure. Give a one-line reason for each.',
   'Optional: call find-lessons-learned with the main equipment tag and cite relevant past incidents or near misses.',
   'Say in one line what you will save, then call save-safety-review with issueKey, severity, likelihood, hazardsJson (JSON array string, see hazardsJsonExample) and summary (2-4 plain sentences: what changes, the main hazard, the final risk). If it returns ok false, correct the input using error and hint and try again (at most twice).',
-  'Call create-pssr-items with issueKey. Use extraItemsJson (JSON array of at most 4 short check titles) only for checks your hazards need that pssrTemplate does not cover. Existing items are skipped, so calling again is fine.',
+  'Call create-pssr-items with issueKey. Use extraItemsJson (JSON array of short check titles) only for checks your hazards need that are not already in pssrTemplate or existingPssrItems, also not in other words. On a re-review usually send no extras. At most 4 extra items per MOC in total. Existing items are skipped, so calling again is fine.',
   'Reply with: **Final risk: LEVEL** (AI: severity S x likelihood L = score, level; rule floor: floor); the floor reasons if the floor raised the risk; a short hazards table (guideword and parameter, consequence, source link); severity and likelihood reasons; what was saved (review, comment, PSSR items created and already existing); whether sign-offs were cleared and why; then **What humans must do next** with 3-5 bullets (who signs off, which PSSR items to close, which documents to update).',
 ]);
 
@@ -54,10 +55,16 @@ export const getChangeContextHandler = async (payload) => {
   const issueKey = resolveIssueKey(payload);
   if (!issueKey) return MISSING_KEY();
 
-  const ctx = await loadReviewContext(issueKey);
+  const [ctx, current] = await Promise.all([loadReviewContext(issueKey), readIssueWithSubtasks(issueKey)]);
   if (!ctx.ok) {
     return fail(ctx.error, 'Check the work item key with the user. They need permission to browse it.', { issueKey });
   }
+  const existingPssrItems = current.ok
+    ? current.subtasks
+        .filter((s) => s.labels.includes('pssr'))
+        .map((s) => ({ key: s.key, title: s.summary, done: s.status?.category?.key === 'done' }))
+    : [];
+  if (!current.ok) ctx.warnings.push('Could not read the existing PSSR subtasks.');
   if (!ctx.issue.labels.includes('moc')) {
     ctx.warnings.push(`${issueKey} has no "moc" label. Guideword can only save reviews on work items labelled moc.`);
   }
@@ -112,6 +119,7 @@ export const getChangeContextHandler = async (payload) => {
     relatedMocs: ctx.relatedMocs.map((m) => ({ key: m.key, summary: m.summary, status: m.status, url: m.url, sharedTags: m.sharedTags })),
     citableSources: citableSources(ctx),
     pssrTemplate: ctx.template.map((i) => ({ title: i.title, why: i.why, oshaRef: i.oshaRef })),
+    existingPssrItems,
     currentReview,
     warnings: ctx.warnings,
     logNote: `tags=${ctx.tags.length} pages=${ctx.pages.length} floor=${ctx.floor.floor} bytes=${ctx.stats.bytes}`,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { callerAccountId, citableSources, parseFactor, resolveIssueKey } from '../../src/actions/shared.js';
 import { buildReview, buildReviewComment, nextSteps } from '../../src/actions/reviewModel.js';
-import { normalizeTitle, parseExtraItems, pickSubtaskType, planPssr, pssrDescription } from '../../src/actions/pssrPlan.js';
+import { isNearDuplicate, normalizeTitle, parseExtraItems, pickSubtaskType, planPssr, pssrDescription } from '../../src/actions/pssrPlan.js';
 import { buildLessonsCql, buildLessonsJql, cleanExcerpt, searchTerms } from '../../src/actions/lessonsQuery.js';
 import { pssrTemplate } from '../../src/engine/rules.js';
 import { checkPropertySize, parseHazards } from '../../src/engine/validate.js';
@@ -203,6 +203,36 @@ describe('pssrPlan', () => {
     const p = planPssr(template, extras, [{ key: 'GWS-30', summary: template[1].title.toUpperCase(), labels: [] }]);
     expect(p.toCreate.filter((i) => i.source === 'extra')).toHaveLength(1);
     expect(p.skipped).toEqual([{ title: template[1].title, key: 'GWS-30', reason: 'a subtask with this title exists but is not labelled pssr' }]);
+  });
+  it('skips reworded extras seen live on GWS-6 (Verify vs Confirm) and enforces the per-MOC cap', () => {
+    const existing = [
+      ...template.map((t, i) => ({ key: `GWS-${10 + i}`, summary: t.title, labels: ['pssr'] })),
+      { key: 'GWS-15', summary: 'Confirm FCV-207 Cv 50 trim installation and stroke test', labels: ['pssr'] },
+      { key: 'GWS-16', summary: 'Verify PSV-205 capacity against new Cv 50 steam limit', labels: ['pssr'] },
+      { key: 'GWS-17', summary: 'Update TIC-206/FCV-207 alarm response times in SOP-201', labels: ['pssr'] },
+    ];
+    const extras = parseExtraItems(
+      JSON.stringify([
+        'Verify FCV-207 Cv 50 trim installation and stroke test',
+        'Confirm PSV-205 capacity is adequate for new maximum steam flow',
+        'Calibrate FT-207 steam flow transmitter',
+        'Walk down E-202 condensate drain',
+      ])
+    ).items;
+    const p = planPssr(template, extras, existing);
+    expect(p.skipped.find((s) => s.title.startsWith('Verify FCV-207'))).toMatchObject({ key: 'GWS-15' });
+    // 3 extras already exist → only 1 more allowed.
+    expect(p.toCreate.map((i) => i.title)).toHaveLength(1);
+    expect(p.skipped.filter((s) => /limit of 4/.test(s.reason)).length).toBeGreaterThanOrEqual(1);
+    // A fresh MOC with the same extras: none of the template items is mistaken for a twin.
+    const fresh = planPssr(template, extras.slice(2), []);
+    expect(fresh.toCreate).toHaveLength(template.length + 2);
+  });
+  it('near-duplicate check keeps different checks apart', () => {
+    expect(isNearDuplicate('Verify FCV-207 trim', 'Confirm FCV-207 trim')).toBe(true);
+    expect(isNearDuplicate(template[1].title, template[2].title)).toBe(false);
+    expect(isNearDuplicate('Calibrate FT-207', 'Calibrate FT-208')).toBe(false);
+    expect(isNearDuplicate('x', 'x')).toBe(false);
   });
   it('parses extra items defensively', () => {
     expect(parseExtraItems(undefined)).toEqual({ ok: true, items: [], warnings: [] });
