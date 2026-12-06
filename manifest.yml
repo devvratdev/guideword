@@ -25,6 +25,26 @@ modules:
         - create-pssr-items
         - get-gate-status
         - find-lessons-learned
+      skills:
+        - moc-safety-review
+  # Rovo skill (Preview): reusable review playbook in skills/moc-safety-review/SKILL.md.
+  rovo:skill:
+    - key: moc-safety-review
+      source:
+        dir: skills/moc-safety-review
+      dependencies:
+        tools:
+          - get-change-context
+          - save-safety-review
+          - create-pssr-items
+  # Rovo MCP (Preview): the three read-only actions as tools for Rovo Studio agents and MCP clients.
+  rovo:mcp:
+    - key: guideword-mcp
+      name: Guideword MCP
+      tools:
+        - get-change-context
+        - get-gate-status
+        - find-lessons-learned
   action:
     - key: get-change-context
       name: Get change context
@@ -163,6 +183,16 @@ app:
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/424e548f-1764-4443-a7ef-608aa12d1336
+  # Required for rovo:skill / rovo:mcp from 2027-01-05 (tag <= 8 chars, description <= 100, keywords <= 50 chars total).
+  rovo:
+    tag: gword
+    description: Management of Change safety reviews for process plants - HAZOP drafts, PSSR items, gates
+    keywords:
+      - moc
+      - hazop
+      - process-safety
+      - pssr
+      - change-review
   compatibility:
     jira:
       required: true
