@@ -1,0 +1,20 @@
+modules:
+  jira:adminPage:
+    - key: guideword-hello-world-admin-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: guideword
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/424e548f-1764-4443-a7ef-608aa12d1336
