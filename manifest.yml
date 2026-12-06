@@ -1,4 +1,13 @@
 modules:
+  # Issue panel: the MOC safety review on each work item (UI Kit).
+  jira:issuePanel:
+    - key: guideword-panel
+      resource: panel
+      resolver:
+        function: resolver
+      render: native
+      title: Guideword safety review
+      icon: resource:icons;guideword.svg
   # Admin page: Jira settings â†’ Apps â†’ "Guideword setup".
   jira:adminPage:
     - key: guideword-setup
@@ -147,6 +156,10 @@ modules:
 resources:
   - key: setup
     path: src/frontend/setup.jsx
+  - key: panel
+    path: src/frontend/panel.jsx
+  - key: icons
+    path: static/icons
   - key: agent-prompt
     path: src/agent
 

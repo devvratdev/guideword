@@ -15,6 +15,7 @@ import { getDemoStatus, loadNext, resetNext } from '../demo/loader';
 import { projectStyleLabel } from '../demo/plan';
 import { changeTextOf, gatherContext } from '../context/gather';
 import { pssrTemplate, ruleFloor } from '../engine/rules';
+import { definePanelResolvers } from './panel';
 
 /**
  * Resolvers for the "Guideword setup" admin page.
@@ -256,5 +257,8 @@ resolver.define(
     };
   })
 );
+
+// Issue panel resolvers (no admin check: every rule is enforced per call in panel.js).
+definePanelResolvers(resolver);
 
 export const handler = resolver.getDefinitions();
