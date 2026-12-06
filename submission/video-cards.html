@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guideword video cards</title>
+<style>
+  /* Full-screen title cards for the Guideword demo video. Open in Chrome, press F11, use ← → or click. */
+  :root {
+    --ink: #F4F5F7; --muted: #A9B1BD; --bg: #0B0D10; --accent: #F5A524; --risk: #E5484D;
+    --panel: #161A20; --line: #2A303A; --ok: #3FB950;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; overflow: hidden; }
+  .card { position: absolute; inset: 0; display: none; padding: 7vh 8vw; flex-direction: column; justify-content: center; }
+  .card.on { display: flex; }
+  .eyebrow { color: var(--accent); font-size: 2.2vw; letter-spacing: .12em; text-transform: uppercase; font-weight: 600; }
+  h1 { font-size: 6.4vw; line-height: 1.05; font-weight: 700; margin-top: 2vh; }
+  h2 { font-size: 3.6vw; line-height: 1.15; font-weight: 600; margin-top: 2vh; max-width: 70vw; }
+  p.lead { font-size: 2.3vw; color: var(--muted); margin-top: 3vh; max-width: 72vw; line-height: 1.4; }
+  .src { position: absolute; left: 8vw; bottom: 5vh; font-size: 1.25vw; color: var(--muted); }
+  .facts { display: flex; gap: 2.5vw; margin-top: 5vh; }
+  .fact { border-left: .35vw solid var(--risk); padding: .6vh 0 .6vh 1.4vw; font-size: 2vw; color: var(--ink); }
+  .list { margin-top: 4vh; display: grid; grid-template-columns: repeat(5, auto); gap: 1.2vw; justify-content: start; }
+  .chip { border: 1px solid var(--line); background: var(--panel); border-radius: .6vw; padding: 1.2vh 1.4vw; font-size: 1.7vw; }
+  .chip.hl { border-color: var(--accent); color: var(--accent); }
+  /* architecture */
+  .arch { display: grid; grid-template-rows: auto auto auto; gap: 2.2vh; margin-top: 3vh; }
+  .layer { display: grid; grid-template-columns: 13vw 1fr; gap: 1.5vw; align-items: stretch; }
+  .lname { font-size: 1.5vw; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; display: flex; align-items: center; }
+  .boxes { display: flex; gap: 1vw; flex-wrap: wrap; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: .6vw; padding: 1.4vh 1.2vw; font-size: 1.45vw; line-height: 1.3; }
+  .box b { display: block; font-size: 1.6vw; color: var(--ink); }
+  .box span { color: var(--muted); font-size: 1.2vw; }
+  .box.ai { border-color: #8B5CF6; }
+  .box.gate { border-color: var(--risk); }
+  .note { margin-top: 3vh; font-size: 1.7vw; color: var(--muted); }
+  .note strong { color: var(--ok); font-weight: 600; }
+  .brand { font-size: 8vw; font-weight: 800; letter-spacing: -.02em; }
+  .brand em { font-style: normal; color: var(--accent); }
+  .hint { position: fixed; right: 1.5vw; bottom: 1.2vh; font-size: .9vw; color: #3A414C; }
+</style>
+</head>
+<body>
+
+<!-- 1 · 0:00–0:20 -->
+<section class="card on" id="c1">
+  <div class="eyebrow">Flixborough, England · 1 June 1974</div>
+  <h2>A temporary bypass pipe was installed between two reactors.</h2>
+  <div class="facts">
+    <div class="fact">No drawing</div>
+    <div class="fact">No full assessment</div>
+    <div class="fact">No pressure test</div>
+  </div>
+  <p class="lead">It ruptured. 28 workers were killed.</p>
+  <div class="src">Source: UK Health and Safety Executive, “Flixborough (Nypro UK) Explosion 1st June 1974”, hse.gov.uk</div>
+</section>
+
+<!-- 2 · 0:20–0:45 -->
+<section class="card" id="c2">
+  <div class="eyebrow">Decades later</div>
+  <h2>Management of change: one of the five PSM areas with the most OSHA citations in refinery inspections.</h2>
+  <div class="list">
+    <div class="chip">Process safety information</div>
+    <div class="chip">Process hazard analysis</div>
+    <div class="chip">Operating procedures</div>
+    <div class="chip">Mechanical integrity</div>
+    <div class="chip hl">Management of change</div>
+  </div>
+  <p class="lead">Examples cited: a control valve bypass, an alarm set point change, temporary changes without a defined or respected time limit.</p>
+  <div class="src">Source: OSHA 3918-08 (2017), Process Safety Management for Petroleum Refineries: Lessons Learned from the Refinery PSM National Emphasis Program · 29 CFR 1910.119(l)</div>
+</section>
+
+<!-- 3 · 0:45–1:00 -->
+<section class="card" id="c3">
+  <div class="brand">Guide<em>word</em></div>
+  <h2>AI Management of Change for process plants, inside Jira and Confluence.</h2>
+  <p class="lead">Built on Atlassian Forge for Codegeist 2026 · Plant Alpha, Unit 200 is a fictional demo plant.</p>
+</section>
+
+<!-- 4 · 3:50–4:20 -->
+<section class="card" id="c4">
+  <div class="eyebrow">Architecture · everything runs on Atlassian</div>
+  <div class="arch">
+    <div class="layer">
+      <div class="lname">People + AI</div>
+      <div class="boxes">
+        <div class="box"><b>Issue panel</b><span>jira:issuePanel · risk matrix, sign-offs, PSSR</span></div>
+        <div class="box"><b>MOC Register</b><span>jira:projectPage</span></div>
+        <div class="box"><b>Setup</b><span>jira:adminPage · demo plant</span></div>
+        <div class="box ai"><b>Guideword agent</b><span>rovo:agent + rovo:skill</span></div>
+        <div class="box ai"><b>MCP tools</b><span>rovo:mcp · 3 read-only tools</span></div>
+      </div>
+    </div>
+    <div class="layer">
+      <div class="lname">Forge functions</div>
+      <div class="boxes">
+        <div class="box"><b>5 actions</b><span>get-change-context · save-safety-review · create-pssr-items · get-gate-status · find-lessons-learned</span></div>
+        <div class="box"><b>Rule engine</b><span>tags · rule floors · final risk = max(AI, floor)</span></div>
+        <div class="box"><b>Triggers</b><span>daily expiry watchdog · PSSR subtask events</span></div>
+      </div>
+    </div>
+    <div class="layer">
+      <div class="lname">Data + enforcement</div>
+      <div class="boxes">
+        <div class="box"><b>Issue property “guideword”</b><span>single source of truth · JQL-indexed</span></div>
+        <div class="box"><b>Confluence</b><span>SOPs · HAZOP · relief basis · incidents</span></div>
+        <div class="box gate"><b>2 workflow validators</b><span>authorization gate · PSSR gate (Jira expressions)</span></div>
+        <div class="box"><b>Forge storage</b><span>settings · role map</span></div>
+      </div>
+    </div>
+  </div>
+  <p class="note"><strong>No external egress.</strong> No external LLM: AI only through Rovo. AI drafts; only people sign.</p>
+</section>
+
+<!-- 5 · 4:20–4:40 -->
+<section class="card" id="c5">
+  <h2>Every plant change, checked against everything the plant already knows.</h2>
+  <div class="brand" style="margin-top:5vh">Guide<em>word</em></div>
+  <p class="lead">Codegeist 2026 · Apps for Specialized Industries</p>
+</section>
+
+<div class="hint">← → to switch cards</div>
+<script>
+  const cards = [...document.querySelectorAll('.card')];
+  let i = 0;
+  function show(n) { cards[i].classList.remove('on'); i = (n + cards.length) % cards.length; cards[i].classList.add('on'); }
+  document.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') show(i + 1);
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp') show(i - 1);
+  });
+  document.addEventListener('click', () => show(i + 1));
+</script>
+</body>
+</html>

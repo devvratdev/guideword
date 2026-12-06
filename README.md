@@ -27,7 +27,7 @@ You need a Jira Cloud site where you are a **Jira administrator**, with **Rovo a
 5. **d) Demo mode** → turn the toggle **ON**. A yellow **DEMO MODE** badge appears. Demo mode is **OFF on every new install**. While it is on, one person may sign every role, including their own change, so a single judge can run the whole flow. In normal use the requester can never sign their own change, and each role needs the person mapped in **e) Role map**.
 6. Open the first demo MOC (shown under *Demo plant*, e.g. `ABC-1` *Raise E-202 steam via FCV-207…*) and scroll to the **Guideword safety review** panel. The first time, open it from the **app actions** button next to the work item title (four-squares icon) → **Guideword safety review**.
 7. Click **Run AI safety review**. Rovo chat opens with the Guideword agent and the prompt already sent. Rovo asks you to **confirm** each write ("Please review" card): confirm **save-safety-review**, then **Confirm selected** again for **create-pssr-items**.
-8. The panel updates by itself. You'll see **High risk** (the AI's 4×3 plus the rule floor *"E-202, FCV-207 and C-201 are in the PSV-205 relief sizing basis"*), 4 cited hazards, 3 required sign-offs, 8 PSSR subtasks and both gates **Blocked**.
+8. The panel updates by itself. You'll see **High risk** (the AI's rating, 4×3 in our runs, plus the rule floor *"E-202, FCV-207 and C-201 are in the PSV-205 relief sizing basis"*), cited hazards (4 in our runs), 3 required sign-offs, PSSR subtasks (the plant template's 5 checks plus any extra items the agent proposes, up to 4) and both gates **Blocked**.
 9. Sign the roles in the panel (**Sign** → confirm), then try the workflow (section 3). The project tab **MOC Register** (in the project's top tabs, or under *More*) lists every MOC with risk, gates, sign-offs and temporary expiry. One demo MOC is an **OVERDUE** temporary change.
 
 ## 3. Attach the two workflow validators (company-managed projects only)
@@ -39,7 +39,7 @@ Workflow validators can be attached only to **company-managed** (classic) workfl
 3. Select the transition **into In Progress**. In the side panel under **Rules**, click **+** next to **Validate details** → choose **Guideword: authorization gate** → add it.
 4. Select the transition **into Done** (the **Text** view lists every transition). If its *From statuses* has only *To Do*, add *In Progress* so started work can be closed. Add **Guideword: authorization gate** again, then **Guideword: PSSR gate**. The authorization gate is needed on Done too, because most workflows allow *To Do → Done* directly; this closes that shortcut.
 5. Click **Update workflow**.
-6. Test on the demo MOC: move it to *In Progress* → Jira refuses with *"Guideword: missing sign-off from Process engineer, Operations…"*. After every sign-off it is allowed. Moving it to *Done* is refused while PSSR subtasks are open (*"Guideword: 8 PSSR item(s) still open: …"*).
+6. Test on the demo MOC: move it to *In Progress* → Jira refuses with *"Guideword: missing sign-off from Process engineer, Operations…"*. After every sign-off it is allowed. Moving it to *Done* is refused while PSSR subtasks are open (*"Guideword: 5 PSSR item(s) still open: …"*).
 
 | Transition into | Validators |
 | --- | --- |
