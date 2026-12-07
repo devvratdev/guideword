@@ -1,4 +1,4 @@
-import { authorizationResult, PSSR_LABEL } from '../engine/gate';
+import { authorizationResult, isPssrItem, storedPssrKeys } from '../engine/gate';
 import { isClosedCategory, isoDay, temporaryStatus } from '../engine/watchdog';
 
 /**
@@ -34,9 +34,9 @@ export const GATE_STATUS = Object.freeze({
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 
 /** PSSR summary stored in KVS as gate:<KEY> (refreshed by the trigger and the register). */
-export function summarizePssr(subtasks, now = new Date()) {
+export function summarizePssr(subtasks, now = new Date(), property = null) {
   const list = (Array.isArray(subtasks) ? subtasks : []).filter((s) => s && typeof s.key === 'string');
-  const pssr = list.filter((s) => Array.isArray(s.labels) && s.labels.includes(PSSR_LABEL));
+  const pssr = list.filter((s) => isPssrItem(s, property));
   const open = pssr.filter((s) => s.status?.category?.key !== 'done').map((s) => s.key);
   return {
     v: 1,
@@ -78,14 +78,17 @@ export function buildRow(issue, cache, { today = isoDay(), siteUrl = '' } = {}) 
 
   // PSSR gate: cached pssr key set × live subtask status.
   const live = Array.isArray(issue.subtasks) ? issue.subtasks : [];
-  const pssrKeys = Array.isArray(cache?.pssrKeys) ? cache.pssrKeys : [];
+  // PSSR items = cached pssr-labelled keys ∪ keys stored by create-pssr-items (label removal cannot hide them).
+  const pssrKeys = [...new Set([...(Array.isArray(cache?.pssrKeys) ? cache.pssrKeys : []), ...(storedPssrKeys(p) ?? [])])];
   const pssrLive = live.filter((s) => pssrKeys.includes(s.key));
   const pssrOpen = pssrLive.filter((s) => s.category !== 'done').map((s) => s.key);
+  // Same rule as the PSSR validator: once reviewed, Done needs at least one PSSR item.
+  const pssrMissing = !!review && pssrLive.length === 0;
 
   let gateStatus;
   if (!review) gateStatus = GATE_STATUS.NO_REVIEW;
   else if (auth.result !== true) gateStatus = GATE_STATUS.AWAITING_SIGNOFF;
-  else if (pssrOpen.length > 0) gateStatus = GATE_STATUS.PSSR_OPEN;
+  else if (pssrOpen.length > 0 || pssrMissing) gateStatus = GATE_STATUS.PSSR_OPEN;
   else gateStatus = GATE_STATUS.READY;
 
   const closed = isClosedCategory(issue.statusCategory);
@@ -97,11 +100,18 @@ export function buildRow(issue, cache, { today = isoDay(), siteUrl = '' } = {}) 
     url: siteUrl ? `${siteUrl}/browse/${issue.key}` : `/browse/${issue.key}`,
     summary: typeof issue.summary === 'string' ? issue.summary.slice(0, 200) : '',
     status: issue.statusName ?? null,
+    statusCategory: issue.statusCategory ?? null,
     changeType: intake?.changeType ? CHANGE_TYPE_LABELS[intake.changeType] ?? 'Other' : null,
     riskLevel,
     gateStatus,
-    auth: { passes: auth.result === true, message: auth.result === true ? null : auth.result },
-    pssr: { total: pssrLive.length, done: pssrLive.length - pssrOpen.length, open: pssrOpen, passes: pssrOpen.length === 0 },
+    auth: { passes: auth.result === true, message: auth.result === true ? null : auth.result, stale: auth.stale === true },
+    pssr: {
+      total: pssrLive.length,
+      done: pssrLive.length - pssrOpen.length,
+      open: pssrOpen,
+      missing: pssrMissing,
+      passes: pssrOpen.length === 0 && !pssrMissing,
+    },
     signOffs: { signed, required: required.length },
     temporary: temp.temporary
       ? {

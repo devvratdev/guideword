@@ -136,6 +136,7 @@ export const saveSafetyReviewHandler = async (payload, context) => {
     summary: sum.summary,
     floor: ctx.floor,
     accountId,
+    scopeHash: ctx.issue.scopeHash ?? null,
   });
   const size = checkPropertySize(result.property);
   if (!size.ok) return fail(size.error, 'Use fewer or shorter hazards and a shorter summary.', { issueKey });

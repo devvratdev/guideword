@@ -37,6 +37,8 @@ The data is used only to run the Management of Change workflow on your site: dra
 - All data stays in your Atlassian site and in Atlassian-hosted Forge storage, under Atlassian's data residency and security controls.
 - Issue properties and comments stay on your work items until you delete them or the work items. *Reset demo* deletes everything the demo created.
 - Forge storage is handled by Atlassian when the app is uninstalled, as described in Atlassian's Forge documentation.
+- Forge app logs (short operational lines such as the work item key, outcome and duration; never page text, inputs or account IDs) are kept by Atlassian under its Forge terms and retention.
+- Rovo conversations with the Guideword agent are stored and processed by Atlassian under its Rovo and Atlassian Intelligence terms, not by Guideword.
 
 ## Your choices
 

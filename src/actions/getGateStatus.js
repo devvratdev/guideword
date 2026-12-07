@@ -1,4 +1,4 @@
-import { computeGate } from '../engine/gate';
+import { computeGate, isPssrItem } from '../engine/gate';
 import { isClosedCategory, isoDay, temporaryStatus } from '../engine/watchdog';
 import { readIssueWithSubtasks, readProperty } from './jira';
 import { roleName } from './reviewModel';
@@ -20,7 +20,7 @@ export const getGateStatusHandler = async (payload) => {
   const p = prop.value;
   const gate = computeGate(p, issue.subtasks, issue.parent.labels);
   const pssrItems = issue.subtasks
-    .filter((s) => s.labels.includes('pssr'))
+    .filter((s) => isPssrItem(s, p))
     .map((s) => ({ key: s.key, title: s.summary, status: s.statusName, done: s.status?.category?.key === 'done' }));
 
   // Same rule as the watchdog and the register: a closed MOC is never overdue.
@@ -42,6 +42,7 @@ export const getGateStatusHandler = async (payload) => {
     pssrGate: {
       passes: gate.pssr === true,
       message: gate.pssr === true ? (gate.pssrTotal ? 'All PSSR items are done.' : 'No PSSR items yet.') : gate.pssr,
+      checklistCreated: gate.pssrTotal > 0,
       done: gate.pssrDone,
       total: gate.pssrTotal,
       items: pssrItems,

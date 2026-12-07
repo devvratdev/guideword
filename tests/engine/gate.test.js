@@ -4,6 +4,10 @@ import { parse } from 'yaml';
 import {
   AUTH_INVALID,
   AUTH_NO_REVIEW,
+  AUTH_STALE,
+  PSSR_INVALID,
+  PSSR_MISSING,
+  isPssrItem,
   AUTHORIZATION_EXPRESSION,
   PSSR_EXPRESSION,
   computeGate,
@@ -51,6 +55,19 @@ const properties = {
   },
   'approval set to null explicitly': { review, requiredApprovals: ['EHS'], approvals: { EHS: null } },
   'extra unknown approvals': { review, requiredApprovals: ['EHS'], approvals: { EHS: sign, HACKER: sign } },
+  // J-01: keys stored by create-pssr-items, so stripping the label cannot hide an item.
+  'all approvals + pssrKeys stored': {
+    review,
+    requiredApprovals: ['EHS'],
+    approvals: { EHS: sign },
+    pssrKeys: ['MOC-2', 'MOC-3'],
+  },
+  'pssrKeys stored, no review': { pssrKeys: ['MOC-2'] },
+  'pssrKeys empty list': { review, requiredApprovals: [], approvals: {}, pssrKeys: [] },
+  // J-03: the scope trigger marked the review stale and cleared approvals.
+  'stale review (edited after approval)': { review: { ...review, stale: true }, requiredApprovals: ['EHS'], approvals: {} },
+  'stale review with approvals left behind': { review: { ...review, stale: true }, requiredApprovals: ['EHS'], approvals: { EHS: sign } },
+  'stale false': { review: { ...review, stale: false }, requiredApprovals: ['EHS'], approvals: { EHS: sign } },
 };
 
 const subtaskSets = {
@@ -65,6 +82,9 @@ const subtaskSets = {
   ),
   // A deleted subtask is simply no longer in issue.subtasks.
   'deleted pssr subtask (gone from list)': [sub('MOC-2', ['pssr'], 'done')],
+  // J-01: label 'pssr' removed from open items (they keep 'guideword').
+  'pssr label stripped, one open': [sub('MOC-2', ['guideword'], 'new'), sub('MOC-3', ['guideword'], 'done')],
+  'pssr label stripped, all done': [sub('MOC-2', ['guideword'], 'done'), sub('MOC-3', [], 'done')],
 };
 
 const labelSets = { 'label moc': ['moc', 'guideword-demo'], 'no moc label': ['other'] };
@@ -199,6 +219,63 @@ describe('8 gate states: Jira expressions ≡ computeGate ≡ expected text', ()
   });
 });
 
+describe('J-01 / J-02 / J-03 / J-15: gate holes closed', () => {
+  const NEED = ['PROCESS_ENGINEER', 'OPERATIONS', 'EHS'];
+  const signedAll = { PROCESS_ENGINEER: sign, OPERATIONS: sign, EHS: sign };
+  const run = (property, subtasks, labels = ['moc']) => {
+    const issue = { properties: { guideword: property }, subtasks, labels };
+    const g = computeGate(property, subtasks, labels);
+    expect(g.authorization).toEqual(authExpr(issue));
+    expect(g.pssr).toEqual(pssrExpr(issue));
+    return g;
+  };
+  it('J-01: stripping the pssr label from open items does NOT open Done', () => {
+    const p = { review, requiredApprovals: NEED, approvals: signedAll, pssrKeys: ['GWP-32', 'GWP-33', 'GWP-34'] };
+    const subs = [sub('GWP-32', ['guideword'], 'new'), sub('GWP-33', [], 'new'), sub('GWP-34', ['guideword'], 'done')];
+    const g = run(p, subs);
+    expect(g.pssr).toBe('Guideword: 2 PSSR item(s) still open: GWP-32, GWP-33. Complete them before Done.');
+    expect(g).toMatchObject({ pssrTotal: 3, pssrDone: 1, pssrKeys: ['GWP-32', 'GWP-33', 'GWP-34'] });
+  });
+  it('J-01: label stripped AND key not stored (legacy) → no items → J-02 blocks anyway', () => {
+    const g = run({ review, requiredApprovals: NEED, approvals: signedAll }, [sub('GWP-32', ['guideword'], 'new')]);
+    expect(g.pssr).toBe(PSSR_MISSING);
+    expect(g.pssrMissing).toBe(true);
+  });
+  it('J-02: review saved, no PSSR checklist → Done blocked with the exact message', () => {
+    const g = run({ review, requiredApprovals: NEED, approvals: signedAll }, []);
+    expect(g.pssr).toBe('Guideword: PSSR checklist has not been created yet. Create PSSR items before Done.');
+    expect(g.blockers).toEqual([PSSR_MISSING]);
+  });
+  it('J-02: no review yet → PSSR gate does not add a second message', () => {
+    expect(run({ intake: {} }, []).pssr).toBe(true);
+    expect(run(null, [], ['other']).pssr).toBe(true);
+  });
+  it('J-02: a PSSR subtask itself (no property, no moc label) passes both gates', () => {
+    const g = run(null, [], ['pssr', 'guideword']);
+    expect(g.blockers).toEqual([]);
+  });
+  it('J-03: stale review blocks authorization even with every sign-off present', () => {
+    const g = run({ review: { ...review, stale: true }, requiredApprovals: NEED, approvals: signedAll }, []);
+    expect(g.authorization).toBe('Guideword: the change was edited after review. Re-run the AI safety review and sign-offs.');
+    expect(g.authorization).toBe(AUTH_STALE);
+    expect(g.stale).toBe(true);
+  });
+  it('J-15: no-review message is neutral for In Progress and Done', () => {
+    expect(AUTH_NO_REVIEW).toBe('Guideword: run the AI safety review before this change can start or close.');
+    expect(run({ intake: {} }, []).authorization).toBe(AUTH_NO_REVIEW);
+  });
+  it('corrupt pssrKeys blocks in JS (Jira would fail to evaluate and block)', () => {
+    expect(computeGate({ review, requiredApprovals: [], pssrKeys: 'GWP-32' }, []).pssr).toBe(PSSR_INVALID);
+    expect(computeGate({ review, requiredApprovals: [], pssrKeys: [5] }, []).pssr).toBe(PSSR_INVALID);
+  });
+  it('isPssrItem: label OR stored key', () => {
+    expect(isPssrItem(sub('A-1', ['pssr'], 'new'), null)).toBe(true);
+    expect(isPssrItem(sub('A-1', [], 'new'), { pssrKeys: ['A-1'] })).toBe(true);
+    expect(isPssrItem(sub('A-2', [], 'new'), { pssrKeys: ['A-1'] })).toBe(false);
+    expect(isPssrItem(null, null)).toBe(false);
+  });
+});
+
 describe('manifest.yml carries the validator expressions verbatim', () => {
   const manifest = parse(readFileSync(new URL('../../manifest.yml', import.meta.url), 'utf8'));
   const validators = manifest.modules['jira:workflowValidator'];
@@ -210,6 +287,13 @@ describe('manifest.yml carries the validator expressions verbatim', () => {
   it('gate-pssr', () => {
     expect(byKey['gate-pssr'].expression).toBe(PSSR_EXPRESSION);
     expect(byKey['gate-pssr'].name).toBe('Guideword: PSSR gate');
+  });
+  it('the scope trigger is wired with ignoreSelf and a summary/description filter', () => {
+    const t = manifest.modules.trigger.find((x) => x.key === 'moc-scope-changed');
+    expect(t.events).toEqual(['avi:jira:updated:issue']);
+    expect(t.filter.ignoreSelf).toBe(true);
+    expect(t.filter.expression).toContain("i.fieldId == 'description'");
+    expect(manifest.modules.function.find((f) => f.key === t.function).handler).toBe('index.mocScopeChanged');
   });
   it('expressions stay well under the 10,000 character limit', () => {
     expect(AUTHORIZATION_EXPRESSION.length).toBeLessThan(1000);

@@ -1,8 +1,8 @@
 import { route } from '@forge/api';
 import { describeError, jiraAsUser } from '../lib/http';
 import { loadReviewContext } from './getChangeContext';
-import { readIssueWithSubtasks } from './jira';
-import { PSSR_LABEL, parseExtraItems, pickSubtaskType, planPssr, pssrDescription } from './pssrPlan';
+import { readIssueWithSubtasks, readProperty, writeProperty } from './jira';
+import { PSSR_LABEL, collectPssrKeys, parseExtraItems, pickSubtaskType, planPssr, pssrDescription } from './pssrPlan';
 import { MISSING_KEY, fail, resolveIssueKey } from './shared';
 
 /**
@@ -11,7 +11,22 @@ import { MISSING_KEY, fail, resolveIssueKey } from './shared';
  * deduplicated by normalized title against the MOC's existing subtasks, created as subtasks
  * labelled 'pssr' AS THE USER (Jira's Create permission applies). Safe to run again: existing
  * items are skipped, so a second run creates nothing new.
+ *
+ * J-01/J-02: the keys of every PSSR item (created now, or already there) are stored in the
+ * 'guideword' property as pssrKeys, with pssrUpdatedAt. The PSSR gate counts a subtask as a PSSR
+ * item when it is labelled pssr OR listed in pssrKeys, so removing the label cannot open Done;
+ * the panel watches pssrUpdatedAt to refresh by itself after this action.
  */
+
+/** Read-modify-write of pssrKeys + pssrUpdatedAt on the freshest property (keeps sign-offs written meanwhile). */
+async function storePssrKeys(issueKey, info) {
+  const fresh = await readProperty(issueKey);
+  if (!fresh.ok) return { ok: false, error: fresh.error };
+  const prev = fresh.value ?? { schemaVersion: 1 };
+  const pssrKeys = collectPssrKeys({ ...info, stored: prev.pssrKeys });
+  const written = await writeProperty(issueKey, { ...prev, pssrKeys, pssrUpdatedAt: new Date().toISOString() });
+  return written.ok ? { ok: true, pssrKeys } : { ok: false, error: written.error };
+}
 
 export const createPssrItemsHandler = async (payload) => {
   const issueKey = resolveIssueKey(payload);
@@ -40,7 +55,13 @@ export const createPssrItemsHandler = async (payload) => {
     warnings: [...extras.warnings],
   };
   if (plan.toCreate.length === 0) {
-    return { ...base, message: 'All PSSR items already exist. Nothing was created.', logNote: `created=0 skipped=${plan.skipped.length}` };
+    const stored = await storePssrKeys(issueKey, { subtasks: current.subtasks, skipped: plan.skipped, created: [] });
+    if (!stored.ok) base.warnings.push(`The PSSR item list could not be stored on the MOC (${stored.error}).`);
+    return {
+      ...base,
+      message: 'All PSSR items already exist. Nothing was created.',
+      logNote: `created=0 skipped=${plan.skipped.length} keys=${stored.ok ? stored.pssrKeys.length : 'failed'}`,
+    };
   }
 
   // Subtask issue type of this project (names differ: "Subtask", "Sub-task", localized …).
@@ -79,6 +100,8 @@ export const createPssrItemsHandler = async (payload) => {
     }
   }
 
+  const stored = await storePssrKeys(issueKey, { subtasks: current.subtasks, skipped: plan.skipped, created: base.created });
+  if (!stored.ok) base.warnings.push(`The PSSR item list could not be stored on the MOC (${stored.error}).`);
   const total = base.created.length + plan.skipped.length;
   const allFailed = base.created.length === 0 && base.failed.length > 0;
   return {
@@ -87,6 +110,6 @@ export const createPssrItemsHandler = async (payload) => {
     ...(allFailed ? { error: `No PSSR items could be created (${base.failed[0].error}).` } : {}),
     message: `${base.created.length} PSSR item(s) created, ${plan.skipped.length} already existed (${total} in total).`,
     hint: base.failed.length ? 'Some items failed; tell the user which ones and suggest creating them by hand.' : null,
-    logNote: `created=${base.created.length} skipped=${plan.skipped.length} failed=${base.failed.length}`,
+    logNote: `created=${base.created.length} skipped=${plan.skipped.length} failed=${base.failed.length} keys=${stored.ok ? stored.pssrKeys.length : 'failed'}`,
   };
 };

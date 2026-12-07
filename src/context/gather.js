@@ -2,6 +2,7 @@ import { route } from '@forge/api';
 import { confluenceAsApp, describeError, jiraAsUser } from '../lib/http';
 import { getTargets } from '../lib/settings';
 import { extractTags, findTags, isTag } from '../engine/tags.js';
+import { scopeHash } from '../engine/scope.js';
 import { CHANGE_TYPES } from '../engine/rules.js';
 import { adfToText, excerpt, stripHtml } from './text.js';
 import {
@@ -276,6 +277,8 @@ export async function gatherContext(issueKey, deps = {}) {
       url: site ? `${site}/browse/${key}` : null,
       summary: f.summary ?? '',
       description: excerpt(description, 6000),
+      // Fingerprint of the full summary + description (J-03: edits after review mark it stale).
+      scopeHash: scopeHash(f.summary ?? '', description),
       labels: Array.isArray(f.labels) ? f.labels : [],
       issueType: f.issuetype?.name ?? null,
       status: f.status?.name ?? null,

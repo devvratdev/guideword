@@ -99,6 +99,13 @@ const AuthLozenge = ({ row }) => {
       </Tooltip>
     );
   }
+  if (row.auth.stale) {
+    return (
+      <Tooltip content={row.auth.message}>
+        <Lozenge appearance="removed">Auth: edited after review</Lozenge>
+      </Tooltip>
+    );
+  }
   return row.auth.passes ? (
     <Lozenge appearance="success">Auth: passed</Lozenge>
   ) : (
@@ -109,6 +116,13 @@ const AuthLozenge = ({ row }) => {
 };
 
 const PssrLozenge = ({ pssr }) => {
+  if (pssr.missing) {
+    return (
+      <Tooltip content="Reviewed, but the PSSR checklist was not created. Jira blocks Done.">
+        <Lozenge appearance="removed">PSSR: not created</Lozenge>
+      </Tooltip>
+    );
+  }
   if (pssr.total === 0) return <Lozenge appearance="default">PSSR: none</Lozenge>;
   return pssr.passes ? (
     <Lozenge appearance="success">{`PSSR: ${pssr.done}/${pssr.total} done`}</Lozenge>
@@ -130,22 +144,30 @@ const TempCell = ({ temporary }) => {
         <Lozenge appearance="removed" isBold>
           OVERDUE
         </Lozenge>
-        <Text>{`${temporary.expiry} (${temporary.daysOverdue} d)`}</Text>
+        <Text>{`${temporary.daysOverdue} ${temporary.daysOverdue === 1 ? 'day' : 'days'} overdue (expired ${temporary.expiry})`}</Text>
       </Inline>
     );
   }
   return <Text>{temporary.expiry}</Text>;
 };
 
+const STATUS_APPEARANCE = { new: 'default', indeterminate: 'inprogress', done: 'success' };
+const STATUS_RANK = { new: 1, indeterminate: 2, done: 3 };
+
+const StatusLozenge = ({ row }) => (
+  <Lozenge appearance={STATUS_APPEARANCE[row.statusCategory] ?? 'default'}>{row.status ?? 'Unknown'}</Lozenge>
+);
+
 const HEAD = {
   cells: [
-    { key: 'key', content: 'Key', isSortable: true, width: 8 },
-    { key: 'summary', content: 'Summary', isSortable: true, width: 30 },
-    { key: 'type', content: 'Change type', isSortable: true, width: 10 },
-    { key: 'risk', content: 'Risk', isSortable: true, width: 10 },
-    { key: 'gates', content: 'Gates (Auth / PSSR)', width: 16 },
-    { key: 'signoffs', content: 'Sign-offs', isSortable: true, width: 8 },
-    { key: 'expiry', content: 'Temporary expiry', isSortable: true, width: 18 },
+    { key: 'key', content: 'Key', isSortable: true, width: 7 },
+    { key: 'summary', content: 'Summary', isSortable: true, width: 27 },
+    { key: 'status', content: 'Status', isSortable: true, width: 9 },
+    { key: 'type', content: 'Type', isSortable: true, width: 9 },
+    { key: 'risk', content: 'Risk', isSortable: true, width: 9 },
+    { key: 'gates', content: 'Gates (Auth / PSSR)', width: 17 },
+    { key: 'signoffs', content: 'Sign-offs', isSortable: true, width: 7 },
+    { key: 'expiry', content: 'Temporary expiry', isSortable: true, width: 15 },
   ],
 };
 
@@ -157,8 +179,9 @@ function toTableRow(r) {
     cells: [
       { key: keyNum(r.key), content: <Link href={r.url}>{r.key}</Link> },
       { key: r.summary.toLowerCase(), content: <Text>{r.summary}</Text> },
+      { key: `${STATUS_RANK[r.statusCategory] ?? 0}${r.status ?? ''}`, content: <StatusLozenge row={r} /> },
       { key: r.changeType ?? '~', content: <Text>{r.changeType ?? 'Not set'}</Text> },
-      { key: r.riskLevel ? RISK[r.riskLevel].rank : 0, content: <RiskLozenge level={r.riskLevel} /> },
+      { key: (r.riskLevel ? RISK[r.riskLevel].rank : 0) * 100000 + keyNum(r.key), content: <RiskLozenge level={r.riskLevel} /> },
       {
         key: r.gateStatus,
         content: (
@@ -292,12 +315,12 @@ const App = () => {
             rows={rows.map(toTableRow)}
             rowsPerPage={25}
             isLoading={loading}
-            defaultSortKey="key"
+            defaultSortKey="risk"
             defaultSortOrder="DESC"
             emptyView={<Text>No MOCs match these filters. Clear the filters to see every MOC.</Text>}
           />
           <Text size="small" color="color.text.subtlest">
-            {`Gate states use the same logic as the Jira workflow validators. Loaded in ${data.ms} ms · ${data.today} (UTC).`}
+            {`Sorted by risk, highest first. Gate states use the same logic as the Jira workflow validators. Dates in UTC (today ${data.today}).`}
           </Text>
           {data.truncated && <Text size="small">Showing the newest 500 MOCs.</Text>}
         </>

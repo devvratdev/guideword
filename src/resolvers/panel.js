@@ -313,15 +313,20 @@ export function definePanelResolvers(resolver) {
     panelResolver('getState', async ({ issueKey, accountId }) => loadState(issueKey, accountId))
   );
 
-  /** Cheap poll while waiting for the Rovo review: only the property (1 REST call). */
+  /** Cheap poll while waiting for the Rovo review and its PSSR items: only the property (1 REST call). */
   resolver.define(
     'panelGetReviewStamp',
     panelResolver('reviewStamp', async ({ issueKey }) => {
       const res = await jiraAsUser(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`);
-      if (res.status === 404) return { ok: true, reviewedAt: null };
+      if (res.status === 404) return { ok: true, reviewedAt: null, pssrUpdatedAt: null };
       if (!res.ok) return { ok: false, error: describeError(res) };
-      const r = res.body?.value?.review;
-      return { ok: true, reviewedAt: r && typeof r.reviewedAt === 'string' ? r.reviewedAt : null };
+      const v = res.body?.value;
+      const r = v?.review;
+      return {
+        ok: true,
+        reviewedAt: r && typeof r.reviewedAt === 'string' ? r.reviewedAt : null,
+        pssrUpdatedAt: typeof v?.pssrUpdatedAt === 'string' ? v.pssrUpdatedAt : null,
+      };
     })
   );
 

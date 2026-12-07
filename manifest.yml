@@ -30,7 +30,7 @@ modules:
   jira:workflowValidator:
     - key: gate-authorization
       name: 'Guideword: authorization gate'
-      description: Blocks the transition until the Guideword AI safety review is saved and every required role has signed off. Work items that are not MOCs pass.
+      description: Blocks the transition until the Guideword AI safety review is saved, the change has not been edited since, and every required role has signed off. Work items that are not MOCs pass.
       expression: |-
         let g = issue.properties['guideword'];
         let names = { PROCESS_ENGINEER: 'Process engineer', OPERATIONS: 'Operations', EHS: 'EHS', PLANT_MANAGER: 'Plant manager' };
@@ -38,20 +38,27 @@ modules:
         g == null && !issue.labels.includes('moc')
           ? true
           : g?.review == null
-            ? 'Guideword: run the AI safety review before implementation.'
-            : missing.length > 0
-              ? `Guideword: missing sign-off from ${missing.map(r => names[r] ?? r).join(', ')}. Sign in the Guideword safety review panel.`
-              : true
+            ? 'Guideword: run the AI safety review before this change can start or close.'
+            : g?.review?.stale == true
+              ? 'Guideword: the change was edited after review. Re-run the AI safety review and sign-offs.'
+              : missing.length > 0
+                ? `Guideword: missing sign-off from ${missing.map(r => names[r] ?? r).join(', ')}. Sign in the Guideword safety review panel.`
+                : true
       errorMessage: 'Guideword: this MOC is not authorized yet. Open the Guideword safety review panel to see what is missing.'
     - key: gate-pssr
       name: 'Guideword: PSSR gate'
-      description: Blocks the transition while any subtask labelled pssr (pre-startup safety review item) is not done.
+      description: Blocks the transition while any pre-startup safety review (PSSR) subtask is not done, and after a review until the PSSR checklist exists. Removing the pssr label does not bypass it.
       expression: |-
-        let open = issue.subtasks.filter(s => s.labels.includes('pssr') && s.status.category.key != 'done');
-        open.length > 0
-          ? `Guideword: ${open.length} PSSR item(s) still open: ${open.map(s => s.key).join(', ')}. Complete them before Done.`
-          : true
-      errorMessage: 'Guideword: PSSR items are still open. Complete every subtask labelled pssr before Done.'
+        let g = issue.properties['guideword'];
+        let keys = g?.pssrKeys ?? [];
+        let items = issue.subtasks.filter(s => s.labels.includes('pssr') || keys.includes(s.key));
+        let open = items.filter(s => s.status.category.key != 'done');
+        g?.review != null && items.length == 0
+          ? 'Guideword: PSSR checklist has not been created yet. Create PSSR items before Done.'
+          : open.length > 0
+            ? `Guideword: ${open.length} PSSR item(s) still open: ${open.map(s => s.key).join(', ')}. Complete them before Done.`
+            : true
+      errorMessage: 'Guideword: PSSR items are missing or still open. Create and complete every PSSR item before Done.'
   # JQL: guidewordRisk = "HIGH", guidewordTempExpiry < now() (fields of the 'guideword' issue property).
   jira:entityProperty:
     - key: guideword-index
@@ -78,6 +85,15 @@ modules:
         - avi:jira:created:issue
       filter:
         expression: event.issue.fields?.issuetype?.subtask == true && event.issue.fields?.parent != null
+        onError: RECEIVE_AND_LOG
+    # MOC summary/description edited after the review → review marked stale, sign-offs cleared (one audit comment).
+    - key: moc-scope-changed
+      function: fn-moc-scope-changed
+      events:
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
+        expression: event.issue.fields?.issuetype?.subtask != true && (event.changelog?.items ?? []).some(i => i.fieldId == 'summary' || i.fieldId == 'description')
         onError: RECEIVE_AND_LOG
   # Rovo agent: AI safety reviewer. Prompt lives in a resource file (src/agent/prompt.txt).
   rovo:agent:
@@ -221,6 +237,8 @@ modules:
       timeoutSeconds: 300
     - key: fn-pssr-subtask-changed
       handler: index.pssrSubtaskChanged
+    - key: fn-moc-scope-changed
+      handler: index.mocScopeChanged
 resources:
   - key: setup
     path: src/frontend/setup.jsx

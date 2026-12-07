@@ -30,10 +30,10 @@ export async function writeProperty(issueKey, value) {
  * Subtasks of an issue with labels and status category. Keys come from the issue itself
  * (database, no search-index lag), details from POST /rest/api/3/issue/bulkfetch.
  * `requester` defaults to jiraAsUser; the product-event trigger passes jiraAsApp (no user).
- * → { ok, parent: { id, key, projectId, projectKey, isSubtask, labels, statusCategory }, subtasks: [{ key, summary, labels, status }] }
+ * → { ok, parent: { id, key, projectId, projectKey, isSubtask, labels, statusCategory }, property, subtasks: [{ key, summary, labels, status }] }
  */
 export async function readIssueWithSubtasks(issueKey, requester = jiraAsUser) {
-  const res = await requester(route`/rest/api/3/issue/${issueKey}?fields=subtasks,project,issuetype,labels,summary,status`);
+  const res = await requester(route`/rest/api/3/issue/${issueKey}?fields=subtasks,project,issuetype,labels,summary,status&properties=${PROPERTY_KEY}`);
   if (!res.ok || !res.body?.fields) {
     return {
       ok: false,
@@ -62,8 +62,10 @@ export async function readIssueWithSubtasks(issueKey, requester = jiraAsUser) {
       }
     })(),
   };
+  const rawProp = res.body.properties?.[PROPERTY_KEY];
+  const property = rawProp && typeof rawProp === 'object' && !Array.isArray(rawProp) ? rawProp : null;
   const keys = (Array.isArray(f.subtasks) ? f.subtasks : []).map((s) => s?.key).filter(Boolean);
-  if (keys.length === 0) return { ok: true, parent, subtasks: [] };
+  if (keys.length === 0) return { ok: true, parent, property, subtasks: [] };
 
   const subtasks = [];
   for (let i = 0; i < keys.length; i += 100) {
@@ -85,5 +87,5 @@ export async function readIssueWithSubtasks(issueKey, requester = jiraAsUser) {
   }
   // Keep Jira's subtask order.
   subtasks.sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key));
-  return { ok: true, parent, subtasks };
+  return { ok: true, parent, property, subtasks };
 }

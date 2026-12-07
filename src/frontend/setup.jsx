@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
@@ -89,9 +89,9 @@ const HealthCheck = ({ health, rovoState, onRefresh }) => {
       pending: rovoState === null,
       detail:
         rovoState === true
-          ? 'rovo.isEnabled() returned true'
+          ? 'Rovo is active on this site'
           : rovoState === false
-            ? 'rovo.isEnabled() returned false'
+            ? 'Rovo is not active on this site'
             : 'Checking…',
       hint: 'Rovo is not active on this site. In Atlassian Administration → Apps, check that Rovo is part of your plan (on some plans it comes with the Teamwork Collection) and not blocked under AI and Rovo → Access, then reload.',
     },
@@ -487,10 +487,10 @@ const ValidatorGuide = ({ targets, testKey }) => (
       <ListItem>{`Open the project ${targets?.projectKey ?? 'you chose in Targets'} → Project settings (Space settings) → Workflows, then click Edit workflow on the workflow used by your MOC work type.`}</ListItem>
       <ListItem>If the workflow has no In Progress status, add the existing status In Progress and a transition from To Do to In Progress (for example "Start implementation").</ListItem>
       <ListItem>Select the transition INTO In Progress. In the side panel under Rules, click + next to "Validate details" and choose "Guideword: authorization gate". It blocks the move until the AI safety review is saved and every required role has signed.</ListItem>
-      <ListItem>Select the transition INTO Done (the Text view lists every transition). If its From statuses has only To Do, add In Progress. Then add "Guideword: authorization gate" again, then "Guideword: PSSR gate". Both are needed here: many workflows allow To Do → Done directly, and the authorization gate on Done closes that shortcut. The PSSR gate blocks Done while any subtask labelled pssr is not done.</ListItem>
+      <ListItem>Select the transition INTO Done (the Text view lists every transition). If its From statuses has only To Do, add In Progress. Then add "Guideword: authorization gate" again, then "Guideword: PSSR gate". Both are needed here: many workflows allow To Do → Done directly, and the authorization gate on Done closes that shortcut. The PSSR gate blocks Done until the PSSR checklist exists and every PSSR item is done (removing the pssr label does not hide an item).</ListItem>
       <ListItem>If the Done transition can start from any status ("Any status" / global), the two Done validators still cover it.</ListItem>
       <ListItem>Click Update workflow. Keep a backup copy if Jira offers one.</ListItem>
-      <ListItem>{`Test: open ${testKey || 'a demo MOC'} and move it to In Progress, then to Done. Jira shows the Guideword message that explains what is missing (missing sign-offs or open PSSR items).`}</ListItem>
+      <ListItem>{`Test: open ${testKey || 'a demo MOC'} and move it to In Progress, then to Done. Jira shows the Guideword message that explains what is missing (no review, missing sign-offs, a change edited after review, or missing or open PSSR items).`}</ListItem>
     </List>
     <Text size="small" color="color.text.subtlest">Summary: In Progress ← authorization gate. Done ← authorization gate + PSSR gate. Work items that are not MOCs (no label moc and no Guideword data), such as PSSR subtasks, pass both gates. Validators work only in company-managed projects.</Text>
   </Section>
@@ -501,19 +501,27 @@ const ValidatorGuide = ({ targets, testKey }) => (
 // ---------------------------------------------------------------------------
 
 const ContextCheck = ({ defaultKey }) => {
-  const [issueKey, setIssueKey] = useState(defaultKey ?? '');
+  // Uncontrolled field (J-12): typed text lives in a ref, so fast typing is never scrambled by a
+  // state round trip. State only tracks "is it empty" (for the button) and changes rarely.
+  const keyRef = useRef(defaultKey ?? '');
+  const [hasKey, setHasKey] = useState(!!(defaultKey ?? '').trim());
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
 
   useEffect(() => {
-    if (defaultKey && !issueKey) setIssueKey(defaultKey);
-  }, [defaultKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (defaultKey && !String(keyRef.current ?? '').trim()) {
+      keyRef.current = defaultKey;
+      setHasKey(true);
+    }
+  }, [defaultKey]);
 
   const run = async () => {
+    const issueKey = String(keyRef.current ?? '').trim();
+    if (!issueKey) return;
     setBusy(true);
     setResult(null);
     try {
-      setResult(await invoke('runContextCheck', { issueKey: issueKey.trim() }));
+      setResult(await invoke('runContextCheck', { issueKey }));
     } catch {
       setResult({ ok: false, error: 'The check failed. Reload the page and try again.' });
     } finally {
@@ -528,14 +536,19 @@ const ContextCheck = ({ defaultKey }) => {
         <Stack space="space.050">
           <Label labelFor="gw-context-key">Work item key</Label>
           <Textfield
+            key={`gw-context-key-${defaultKey ?? ''}`}
             id="gw-context-key"
             width={160}
-            value={issueKey}
+            defaultValue={keyRef.current}
             placeholder="ABC-1"
-            onChange={(e) => setIssueKey(e.target.value)}
+            onChange={(e) => {
+              keyRef.current = e.target.value;
+              const filled = !!String(e.target.value ?? '').trim();
+              setHasKey((h) => (h === filled ? h : filled));
+            }}
           />
         </Stack>
-        <Button appearance="primary" onClick={run} isDisabled={busy || !issueKey.trim()}>
+        <Button appearance="primary" onClick={run} isDisabled={busy || !hasKey}>
           {busy ? 'Checking…' : 'Run context check'}
         </Button>
       </Inline>
@@ -560,7 +573,7 @@ const ContextCheck = ({ defaultKey }) => {
               ))}
             </List>
           )}
-          <Text>{`Tags: ${result.tags.join(', ') || 'none'} · Space: ${result.knowledgeSpace ?? 'whole site'} · ${result.stats.bytes} bytes in ${result.stats.ms} ms`}</Text>
+          <Text>{`Equipment tags: ${result.tags.join(', ') || 'none'} · Knowledge space: ${result.knowledgeSpace ?? 'whole site'}`}</Text>
           <Text weight="bold">{`Plant documents (${result.pages.length})`}</Text>
           <List type="ordered">
             {result.pages.map((p) => (

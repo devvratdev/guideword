@@ -128,23 +128,23 @@ resolver.define('getHealth', safe('getHealth', async () => {
   const checks = [
     {
       id: 'jira',
-      label: 'Jira API',
+      label: 'Jira connection',
       ok: me.ok,
       detail: me.ok ? `Signed in as ${me.body?.displayName ?? 'current user'}` : describeError(me),
       hint: 'Reinstall or upgrade Guideword on this site (Apps → Manage apps), then reload this page.',
     },
     {
       id: 'confluence',
-      label: 'Confluence reachable from this app',
+      label: 'Confluence connection',
       ok: conf.ok,
-      detail: conf.ok ? 'Confluence REST API answered' : describeError(conf),
+      detail: conf.ok ? 'Guideword can read your Confluence plant documents' : describeError(conf),
       hint: 'Add Confluence to the Guideword installation (Atlassian Administration → Apps → Guideword → connect Confluence), then reload.',
     },
     {
       id: 'admin',
       label: 'Current user is a Jira administrator',
       ok: perm.admin,
-      detail: perm.ok ? (perm.admin ? 'Has the Administer Jira permission' : 'Missing the Administer Jira permission') : describeError(perm.res),
+      detail: perm.ok ? (perm.admin ? 'You can configure Guideword (Jira administrator)' : 'You are not a Jira administrator') : describeError(perm.res),
       hint: 'Ask an organization admin to give you the "Administer Jira" global permission.',
     },
   ];

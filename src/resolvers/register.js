@@ -75,7 +75,7 @@ async function refreshStale(issues, caches) {
   if (!fetched.ok) return { refreshed: [], error: fetched.error };
   const fresh = {};
   for (const i of stale) {
-    fresh[i.key] = summarizePssr(i.subtasks.map((s) => fetched.byKey[s.key]).filter(Boolean));
+    fresh[i.key] = summarizePssr(i.subtasks.map((s) => fetched.byKey[s.key]).filter(Boolean), new Date(), i.property);
     caches[i.key] = fresh[i.key];
   }
   await writeGateCaches(fresh);

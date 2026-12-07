@@ -1,4 +1,4 @@
-import { computeGate, PSSR_LABEL } from '../engine/gate.js';
+import { computeGate, isPssrItem } from '../engine/gate.js';
 import { LEVELS, isLevel, rank } from '../engine/risk.js';
 import { CHANGE_TYPES, ruleFloor } from '../engine/rules.js';
 import { extractTags, isTag, normalizeText } from '../engine/tags.js';
@@ -195,6 +195,7 @@ export const SIGN_OFF_ERRORS = Object.freeze({
   NOT_MAPPED_ANYONE: 'Nobody is mapped to this role yet. A Jira admin maps people to roles in Guideword setup.',
   STALE: 'The review changed since you opened it. Refresh, read the new review, then sign.',
   INTAKE_CHANGED: 'The intake changed after the review. Run the AI safety review again before signing.',
+  SCOPE_CHANGED: 'The change was edited after the review. Run the AI safety review again before signing.',
 });
 
 /**
@@ -210,6 +211,7 @@ export function checkSignOff({ property, role, accountId, requesterId, demoMode,
   if (!p || !obj(p.review)) return no('NO_REVIEW');
   if (!validateProperty(p).ok) return no('INVALID');
   if (p.review.intakeChangedAt) return no('INTAKE_CHANGED');
+  if (p.review.stale === true) return no('SCOPE_CHANGED');
   if (typeof role !== 'string' || !p.requiredApprovals.includes(role)) return no('NOT_REQUIRED');
   if (obj(p.approvals)?.[role] != null) return no('ALREADY_SIGNED');
   if (seenReviewedAt !== undefined && seenReviewedAt !== p.review.reviewedAt) return no('STALE');
@@ -267,6 +269,9 @@ export function validateProperty(value) {
     }
   }
   if (p.approvals != null && !obj(p.approvals)) problems.push('approvals is not an object.');
+  if (p.pssrKeys != null && (!Array.isArray(p.pssrKeys) || p.pssrKeys.some((k) => typeof k !== 'string'))) {
+    problems.push('pssrKeys is not a list of work item keys.');
+  }
   return { ok: problems.length === 0, problems };
 }
 
@@ -342,7 +347,7 @@ export function buildPanelState({
   const list = Array.isArray(subtasks) ? subtasks.filter((s) => s && typeof s === 'object') : [];
   const gate = computeGate(p, list, labels);
   const pssrItems = list
-    .filter((s) => Array.isArray(s.labels) && s.labels.includes(PSSR_LABEL))
+    .filter((s) => isPssrItem(s, p))
     .map((s) => ({ key: s.key, summary: s.summary ?? '', statusName: s.statusName ?? null, category: categoryOf(s) }));
 
   const required = review && Array.isArray(p.requiredApprovals) ? p.requiredApprovals : [];
@@ -401,9 +406,12 @@ export function buildPanelState({
           reviewedAt: review.reviewedAt,
           reviewCount: review.reviewCount ?? 1,
           intakeChangedAt: review.intakeChangedAt ?? null,
+          stale: review.stale === true,
+          staleAt: typeof review.staleAt === 'string' ? review.staleAt : null,
         }
       : null,
     reviewedAt: review?.reviewedAt ?? null,
+    pssrUpdatedAt: typeof p?.pssrUpdatedAt === 'string' ? p.pssrUpdatedAt : null,
     riskLevel: review ? finalLevel : null,
     approvalsNote: typeof p?.approvalsNote === 'string' ? p.approvalsNote : null,
     signOffs,
@@ -413,6 +421,8 @@ export function buildPanelState({
       pssr: gate.pssr,
       authorizationReady: gate.authorizationReady,
       pssrReady: gate.pssr === true,
+      pssrMissing: gate.pssrMissing,
+      stale: gate.stale,
     },
     health: {
       property: validity,

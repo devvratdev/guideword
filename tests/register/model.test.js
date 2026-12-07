@@ -88,12 +88,43 @@ describe('buildRow', () => {
   });
 });
 
+describe('buildRow: J-01/J-02/J-03 (stored PSSR keys, missing checklist, stale review)', () => {
+  const p = { review, riskLevel: 'HIGH', requiredApprovals: ['PROCESS_ENGINEER'], approvals: { PROCESS_ENGINEER: sign } };
+  it('label stripped but key stored → still an open PSSR item', () => {
+    const subs = [sub('G-2', ['guideword'], 'new')];
+    const r = buildRow(issue('G-1', { ...p, pssrKeys: ['G-2'] }, subs), summarizePssr(subs), { today: TODAY });
+    expect(r.pssr).toMatchObject({ total: 1, open: ['G-2'], passes: false });
+    expect(r.gateStatus).toBe(GATE_STATUS.PSSR_OPEN);
+  });
+  it('reviewed + signed + no PSSR items → PSSR not created, not READY', () => {
+    const r = buildRow(issue('G-1', p, []), null, { today: TODAY });
+    expect(r.pssr).toMatchObject({ total: 0, missing: true, passes: false });
+    expect(r.gateStatus).toBe(GATE_STATUS.PSSR_OPEN);
+  });
+  it('stale review → Auth blocked with the stale message', () => {
+    const r = buildRow(issue('G-1', { ...p, review: { ...review, stale: true } }, []), null, { today: TODAY });
+    expect(r.auth).toMatchObject({ passes: false, stale: true });
+    expect(r.gateStatus).toBe(GATE_STATUS.AWAITING_SIGNOFF);
+  });
+  it('summarizePssr counts stored keys too', () => {
+    const s = summarizePssr([sub('G-2', [], 'new'), sub('G-3', ['pssr'], 'done')], new Date(), { pssrKeys: ['G-2'] });
+    expect(s).toMatchObject({ pssrKeys: ['G-2', 'G-3'], total: 2, done: 1, open: ['G-2'] });
+  });
+  it('row carries status name and category for the Status column', () => {
+    expect(buildRow(issue('G-1', null, [], ['moc'], 'done'), null, { today: TODAY })).toMatchObject({ status: 'Done', statusCategory: 'done' });
+  });
+});
+
 describe('kpis + filters', () => {
   const rows = [
     buildRow(issue('G-6', { review, riskLevel: 'HIGH', requiredApprovals: ['EHS'], approvals: {} }), null, { today: TODAY }),
     buildRow(issue('G-7', { intake: { changeType: 'SETPOINT' } }), null, { today: TODAY }),
     buildRow(issue('G-8', { intake: { temporary: true, temporaryExpiry: '2026-12-01' } }), null, { today: TODAY }),
-    buildRow(issue('G-9', { review, riskLevel: 'VERY_HIGH', requiredApprovals: [], approvals: {} }), null, { today: TODAY }),
+    buildRow(
+      issue('G-9', { review, riskLevel: 'VERY_HIGH', requiredApprovals: [], approvals: {}, pssrKeys: ['G-90'] }, [sub('G-90', [], 'done')]),
+      null,
+      { today: TODAY }
+    ),
   ];
   it('counts', () => {
     expect(kpis(rows)).toEqual({ total: 4, highOrAbove: 2, pendingSignOffs: 1, overdueTemporary: 1 });

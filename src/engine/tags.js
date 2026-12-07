@@ -9,6 +9,13 @@
  *  - Ignored: dates (2026-12-06, DEC-2026), version numbers (v3.1, V-10.2), document and
  *    record IDs (SOP-201, INC-2023-014, NM-2025-003, API-520, ISO-9001) and any prefix the
  *    caller passes in `ignorePrefixes` (for example the Jira project key, so GWS-6 is skipped).
+ *  - Detection (J-10) only accepts ISA-5.1-style plant prefixes: equipment letters (C, E, P, V …),
+ *    instrument codes built from a measured-variable letter + function letters (TIC, FCV, LAH,
+ *    PAHH, AT …) and safety devices (PSV, XV, ESD, GD …). Vendor model numbers such as TX-450 or
+ *    SX-100, and any token right after "vendor", "model", "type", "part no." or "serial no."
+ *    (optionally with one short word between, as in "Vendor C TX-450"), are not equipment.
+ *  - isTag() (validating a tag a person typed) keeps the broad shape, so a plant can still add a
+ *    tag with an unusual prefix by hand.
  */
 
 export const MAX_INPUT_CHARS = 200_000;
@@ -23,6 +30,35 @@ export const DEFAULT_IGNORED_PREFIXES = Object.freeze([
   // calendar words
   'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'SEPT', 'OCT', 'NOV', 'DEC', 'FY', 'Q',
 ]);
+
+/** Single- and two-letter equipment prefixes (ISA-5.1 / common P&ID practice). */
+export const EQUIPMENT_PREFIXES = Object.freeze([
+  'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'K', 'M', 'P', 'R', 'S', 'T', 'V',
+  'AG', 'BL', 'CT', 'HX', 'TK', 'PK', 'ME',
+]);
+
+/** Safety devices, valves and systems that do not follow the variable + function pattern. */
+export const SPECIAL_PREFIXES = Object.freeze([
+  'PSV', 'PRV', 'TSV', 'PVSV', 'RD', 'BD', 'XV', 'XY', 'HV', 'MOV', 'SDV', 'BDV', 'ESD', 'ESDV', 'SIS', 'GD', 'FD', 'SD', 'CV',
+]);
+
+// ISA-5.1: first letter = measured variable, then function letters (indicator, controller, transmitter …).
+const ISA_VARIABLES = 'AFLPTSHZWKEJDMQVY';
+const ISA_FUNCTION = /^(?:[IR]?[CT]?V?|[IR]?C|I|R|T|E|G|Y|Q|S[HL]{0,2}|A[HL]{1,2}|[IR]?A?[HL]{0,2}|IC|IT|RC|CV|CR|IS|IA|ICV)$/;
+const ISA_FUNCTION_CHARS = /^[ICRTVEGYQSAHL]{1,4}$/;
+
+/** True when `prefix` (uppercase) looks like ISA-5.1 equipment, instrument or safety device. */
+export function isPlantPrefix(prefix) {
+  if (typeof prefix !== 'string' || !prefix) return false;
+  if (EQUIPMENT_PREFIXES.includes(prefix) || SPECIAL_PREFIXES.includes(prefix)) return true;
+  if (prefix.length < 2 || !ISA_VARIABLES.includes(prefix[0])) return false;
+  const fn = prefix.slice(1);
+  return ISA_FUNCTION_CHARS.test(fn) && ISA_FUNCTION.test(fn);
+}
+
+// A vendor model / part number context right before a token: "model SX-100", "Vendor C TX-450",
+// "type: AB-12", "P/N 77-1", "part no. X-1". At most one short word (1–3 chars) in between.
+const VENDOR_CONTEXT = /\b(?:VENDOR|MODEL|TYPE|MAKE|BRAND|PART(?:\s+(?:NO|NUMBER)\.?)?|P\/N|SERIAL(?:\s+(?:NO|NUMBER)\.?)?|SKU|CATALOG(?:UE)?(?:\s+NO\.?)?)\s*[:#.]?\s*(?:[A-Z0-9]{1,3}\s+)?$/;
 
 const DASHES = /[‐-―−﹘﹣－]/g;
 
@@ -43,11 +79,11 @@ export function normalizeText(text) {
 /** True when a string is exactly one valid tag (used to validate tags typed by humans). */
 export function isTag(value) {
   if (typeof value !== 'string') return false;
-  const tags = extractTags(value);
+  const tags = extractTags(value, { anyPrefix: true });
   return tags.length === 1 && tags[0] === normalizeText(value).trim();
 }
 
-export function extractTags(text, { ignorePrefixes = [] } = {}) {
+export function extractTags(text, { ignorePrefixes = [], anyPrefix = false } = {}) {
   const s = normalizeText(text);
   if (!s) return [];
   const ignored = new Set([
@@ -69,6 +105,10 @@ export function extractTags(text, { ignorePrefixes = [] } = {}) {
   for (const m of s.matchAll(TAG_RE)) {
     const [, prefix, number, suffix, variants] = m;
     if (ignored.has(prefix)) continue;
+    if (!anyPrefix) {
+      if (!isPlantPrefix(prefix)) continue;
+      if (VENDOR_CONTEXT.test(s.slice(Math.max(0, m.index - 40), m.index))) continue;
+    }
     add(`${prefix}-${number}${suffix}`);
     if (!variants) continue;
     for (const v of variants.split('/').filter(Boolean)) {

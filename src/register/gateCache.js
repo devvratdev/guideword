@@ -17,7 +17,7 @@ export async function refreshGateCache(parentKey, requester = jiraAsApp) {
   const read = await readIssueWithSubtasks(parentKey, requester);
   if (!read.ok) return { ok: false, error: read.error };
   if (!read.parent.labels.includes('moc')) return { ok: true, skipped: 'not an MOC' };
-  const summary = summarizePssr(read.subtasks);
+  const summary = summarizePssr(read.subtasks, new Date(), read.property);
   await kvs.set(cacheKey(parentKey), summary);
   return { ok: true, summary };
 }

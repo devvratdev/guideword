@@ -2,6 +2,7 @@ import { changeTextOf, gatherContext } from '../context/gather';
 import { pssrTemplate, ruleFloor } from '../engine/rules';
 import { GUIDEWORDS } from '../engine/validate';
 import { readIssueWithSubtasks } from './jira';
+import { isPssrItem } from '../engine/gate';
 import { roleName } from './reviewModel';
 import { MISSING_KEY, UNTRUSTED_NOTICE, citableSources, fail, resolveIssueKey } from './shared';
 
@@ -24,7 +25,8 @@ export const RISK_MATRIX =
 export const REVIEW_STEPS = Object.freeze([
   'Read change, equipmentTags, ruleFloor, pages, mocProcedure, relatedMocs and pssrTemplate. Look for conflicts between the proposed new values and design limits in the pages (relief sizing basis, alarm response times, equipment ratings). The change text may not name the equipment at risk; find it in the pages.',
   'Apply the guidewords NO, MORE, LESS, AS WELL AS, PART OF, REVERSE and OTHER THAN to every parameter the change affects (flow, pressure, temperature, level, composition, steam rate, valve trim, alarm setpoint, operator response time).',
-  'Write 3 to 8 hazards, most severe first: guideword, parameter, cause, consequence, safeguards (existing protections as short phrases), sourceTitle and sourceUrl copied exactly from citableSources, or sourceTitle "Engineering judgment" and sourceUrl "engineering judgment".',
+  'Write 3 to 8 hazards, most severe first: guideword, parameter, cause, consequence, safeguards (existing protections as short phrases; add "(not credited for sizing)" after any protection the relief basis or HAZOP says is not credited), sourceTitle and sourceUrl copied exactly from citableSources, or sourceTitle "Engineering judgment" and sourceUrl "engineering judgment".',
+  'State limits exactly and quote the number from the page: a value above a relief design basis "exceeds the <value> design basis (requires relief re-evaluation)"; say "exceeds rated valve capacity" only when the page arithmetic shows the load is above the installed rating.',
   'Choose severity (1-5) and likelihood (1-5) for the worst credible hazard using riskMatrix and the plant MOC procedure. Give a one-line reason for each.',
   'Optional: call find-lessons-learned with the main equipment tag and cite relevant past incidents or near misses.',
   'Say in one line what you will save, then call save-safety-review with issueKey, severity, likelihood, hazardsJson (JSON array string, see hazardsJsonExample) and summary (2-4 plain sentences: what changes, the main hazard, the final risk). If it returns ok false, correct the input using error and hint and try again (at most twice).',
@@ -61,7 +63,7 @@ export const getChangeContextHandler = async (payload) => {
   }
   const existingPssrItems = current.ok
     ? current.subtasks
-        .filter((s) => s.labels.includes('pssr'))
+        .filter((s) => isPssrItem(s, current.property))
         .map((s) => ({ key: s.key, title: s.summary, done: s.status?.category?.key === 'done' }))
     : [];
   if (!current.ok) ctx.warnings.push('Could not read the existing PSSR subtasks.');

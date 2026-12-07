@@ -84,12 +84,14 @@ export function ruleFloor({ changeType, tags, text, temporary, contextPages } = 
   const sisWord = SIS_WORDS.exec(body);
   if (sisWord) raise('HIGH', `The change mentions "${sisWord[1].toLowerCase()}" (interlock or trip)`);
 
-  // 4. At least MEDIUM: temporary changes, alarms, chemicals and materials.
+  // 4. At least MEDIUM: temporary changes, alarms, not-in-kind equipment, chemicals and materials.
   if (temporary === true || type === 'TEMPORARY' || TEMPORARY_WORDS.test(body)) {
     raise('MEDIUM', 'Temporary change');
   }
   const alarmTags = tagList.filter((t) => ALARM_PREFIXES.has(tagPrefix(t)));
   if (alarmTags.length) raise('MEDIUM', `${listJoin(alarmTags)} ${alarmTags.length > 1 ? 'are alarms' : 'is an alarm'}`);
+  // J-11: equipment that is not a replacement in kind (different vendor, model, material or rating).
+  if (type === 'EQUIPMENT') raise('MEDIUM', 'Equipment change that is not a replacement in kind (different model, material or rating)');
   if (type === 'CHEMICAL') raise('MEDIUM', 'Chemical or material change');
   else {
     const chem = CHEMICAL_WORDS.exec(body);

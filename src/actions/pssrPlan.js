@@ -180,3 +180,15 @@ export function pssrDescription(item, parentKey) {
   });
   return { type: 'doc', version: 1, content };
 }
+
+/** Keys of the MOC's PSSR items after this run (stored + labelled + matched by title + created). */
+export function collectPssrKeys({ stored, subtasks, skipped, created }) {
+  const live = new Set((Array.isArray(subtasks) ? subtasks : []).map((s) => s?.key).filter(Boolean));
+  const keys = [
+    ...(Array.isArray(stored) ? stored.filter((k) => typeof k === 'string') : []),
+    ...(Array.isArray(subtasks) ? subtasks : []).filter((s) => Array.isArray(s?.labels) && s.labels.includes(PSSR_LABEL)).map((s) => s.key),
+    ...(Array.isArray(skipped) ? skipped : []).map((s) => s?.key).filter((k) => typeof k === 'string' && live.has(k)),
+    ...(Array.isArray(created) ? created : []).map((c) => c?.key).filter(Boolean),
+  ];
+  return [...new Set(keys)].slice(0, 100);
+}

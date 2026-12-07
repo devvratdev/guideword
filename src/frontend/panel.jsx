@@ -40,6 +40,10 @@ import { invoke, rovo } from '@forge/bridge';
 const AGENT = { type: 'forge', agentKey: 'guideword-agent', agentName: 'Guideword' };
 const POLL_MS = 4000;
 const POLL_LIMIT_MS = 120000;
+// After the review is saved, keep watching (slower) until create-pssr-items stamps pssrUpdatedAt,
+// so the PSSR list and the gate status refresh by themselves (the user confirms a second card in Rovo).
+const PSSR_POLL_MS = 5000;
+const PSSR_FOLLOW_MS = 180000;
 const TEMP_MAX_DAYS = 30;
 
 const CHANGE_TYPES = [
@@ -241,7 +245,10 @@ const IntakeForm = ({ data, onSaved, onCancel }) => {
   const maxDay = addDays(today, TEMP_MAX_DAYS);
   const [changeType, setChangeType] = useState(initial.changeType || null);
   const [tags, setTags] = useState(initial.equipmentTags || []);
-  const [newTag, setNewTag] = useState('');
+  // Uncontrolled field (J-12): the typed text lives in a ref, never round-trips through state on
+  // every keystroke (that dropped and reordered fast keystrokes). A new key remounts it empty.
+  const newTagRef = useRef('');
+  const [tagFieldKey, setTagFieldKey] = useState(0);
   const [tagError, setTagError] = useState(null);
   const [temporary, setTemporary] = useState(initial.temporary === true);
   const [expiry, setExpiry] = useState(initial.temporaryExpiry || '');
@@ -252,14 +259,18 @@ const IntakeForm = ({ data, onSaved, onCancel }) => {
   const isTemporary = temporary || changeType === 'TEMPORARY';
 
   const addTag = () => {
-    const t = newTag.trim().toUpperCase().replace(/[‐-―−]/g, '-');
-    if (!t) return;
+    const t = String(newTagRef.current ?? '').trim().toUpperCase().replace(/[‐-―−]/g, '-');
+    if (!t) {
+      setTagError(null);
+      return;
+    }
     if (!TAG_RE.test(t)) {
       setTagError('Use an equipment tag such as C-201, P-204A or PSV-205.');
       return;
     }
     if (!tags.includes(t)) setTags([...tags, t]);
-    setNewTag('');
+    newTagRef.current = '';
+    setTagFieldKey((k) => k + 1);
     setTagError(null);
   };
 
@@ -340,12 +351,18 @@ const IntakeForm = ({ data, onSaved, onCancel }) => {
         )}
         <Inline space="space.100" alignBlock="center">
           <Textfield
+            key={`gw-new-tag-${tagFieldKey}`}
             id="gw-new-tag"
             width="small"
             placeholder="e.g. TIC-206"
-            value={newTag}
+            defaultValue=""
             isInvalid={!!tagError}
-            onChange={(e) => setNewTag(e.target.value)}
+            onChange={(e) => {
+              newTagRef.current = e.target.value;
+              // J-18: the error disappears as soon as the user edits or empties the field.
+              if (tagError) setTagError(null);
+              if (errors.equipmentTags) setErrors((x) => ({ ...x, equipmentTags: undefined }));
+            }}
           />
           <Button iconBefore="add" onClick={addTag}>
             Add tag
@@ -502,10 +519,19 @@ const RiskSection = ({ data }) => {
             <Subtle>AI assessment:</Subtle>
             <RiskLozenge level={r.aiRiskLevel} />
           </Inline>
-          <Inline space="space.075" alignBlock="center">
-            <Subtle>Rule floor:</Subtle>
-            <RiskLozenge level={r.ruleFloor} />
-          </Inline>
+          <Stack space="space.025">
+            <Inline space="space.075" alignBlock="center">
+              <Subtle>Rule floor:</Subtle>
+              <RiskLozenge level={r.ruleFloor} />
+            </Inline>
+            {(r.floorReasons || []).length > 0 ? (
+              (r.floorReasons || []).map((x) => (
+                <Text key={`fr-${x}`} size="small" color="color.text.subtle">{`• ${x}`}</Text>
+              ))
+            ) : (
+              <Text size="small" color="color.text.subtle">No fixed plant rule applies.</Text>
+            )}
+          </Stack>
           <Inline space="space.075" alignBlock="center">
             <Subtle>Final risk:</Subtle>
             <RiskLozenge level={data.riskLevel} />
@@ -517,10 +543,7 @@ const RiskSection = ({ data }) => {
           <Stack space="space.050">
             <Text>{`The AI rated this ${RISK[r.aiRiskLevel]?.label.toLowerCase() ?? r.aiRiskLevel}, but fixed plant rules require at least ${
               RISK[r.ruleFloor]?.label.toLowerCase() ?? r.ruleFloor
-            }:`}</Text>
-            {(r.floorReasons || []).map((x) => (
-              <Text key={x}>{`• ${x}`}</Text>
-            ))}
+            } (reasons under Rule floor). The AI can raise the risk, never lower it.`}</Text>
           </Stack>
         </SectionMessage>
       )}
@@ -685,7 +708,7 @@ const SignModal = ({ row, data, onConfirm, onClose, busy, error }) => (
 // PSSR + gates
 // ---------------------------------------------------------------------------
 
-const PssrSection = ({ pssr, error }) => {
+const PssrSection = ({ pssr, error, missing }) => {
   const items = pssr?.items || [];
   const total = pssr?.total || 0;
   const done = pssr?.done || 0;
@@ -697,7 +720,13 @@ const PssrSection = ({ pssr, error }) => {
         </SectionMessage>
       )}
       {total === 0 ? (
-        <Text>No PSSR items yet. Guideword creates them as subtasks labelled pssr when it saves the review.</Text>
+        missing ? (
+          <SectionMessage appearance="warning" title="PSSR checklist not created yet: Done is blocked">
+            <Text>Confirm Create PSSR items in Rovo chat (or ask Guideword to create them). Jira refuses Done until the checklist exists and every item is closed.</Text>
+          </SectionMessage>
+        ) : (
+          <Text>No PSSR items yet. Guideword creates them as subtasks labelled pssr after it saves the review.</Text>
+        )
       ) : (
         <Stack space="space.200">
           <ProgressBar value={total ? done / total : 0} appearance={done === total ? 'success' : 'default'} ariaLabel={`${done} of ${total} PSSR items done`} />
@@ -804,7 +833,7 @@ const App = () => {
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState(null);
   const [editingIntake, setEditingIntake] = useState(false);
-  const [waiting, setWaiting] = useState(null); // { baseline, started, timedOut }
+  const [waiting, setWaiting] = useState(null); // { phase: 'review' | 'pssr', baseline, pssrBaseline, started, timedOut }
   const [signRow, setSignRow] = useState(null);
   const [signing, setSigning] = useState(null);
   const [signError, setSignError] = useState(null);
@@ -820,7 +849,10 @@ const App = () => {
         // Resume "Waiting for Guideword…" after Jira re-mounts the panel (e.g. when Rovo opens).
         if (res.pendingReview) {
           const started = Date.parse(res.pendingReview.startedAt) || Date.now();
-          setWaiting((w) => w || { baseline: res.pendingReview.baseline ?? null, started, timedOut: false });
+          setWaiting(
+            (w) =>
+              w || { phase: 'review', baseline: res.pendingReview.baseline ?? null, pssrBaseline: res.pssrUpdatedAt ?? null, started, timedOut: false }
+          );
         }
       } else {
         setLoadError(res?.error || 'Guideword could not load this work item.');
@@ -844,25 +876,44 @@ const App = () => {
   useEffect(() => {
     waitingRef.current = waiting;
     if (!waiting || waiting.timedOut) return undefined;
+    const following = waiting.phase === 'pssr';
     const timer = setInterval(async () => {
       const w = waitingRef.current;
       if (!w || w.timedOut) return;
-      if (Date.now() - w.started > POLL_LIMIT_MS) {
+      if (w.phase === 'pssr') {
+        if (Date.now() - w.started > PSSR_FOLLOW_MS) {
+          setWaiting(null); // stop quietly; Refresh still works
+          return;
+        }
+      } else if (Date.now() - w.started > POLL_LIMIT_MS) {
         setWaiting({ ...w, timedOut: true });
         invoke('panelStopWaiting').catch(() => {});
         return;
       }
       try {
         const res = await invoke('panelGetReviewStamp');
-        if (res?.ok && res.reviewedAt && res.reviewedAt !== w.baseline) {
-          setWaiting(null);
-          setFlash({ appearance: 'success', text: 'Guideword saved the safety review.' });
+        if (!res?.ok) return;
+        const pssrChanged = !!res.pssrUpdatedAt && res.pssrUpdatedAt !== w.pssrBaseline;
+        if (w.phase === 'pssr') {
+          if (pssrChanged) {
+            setWaiting(null);
+            setFlash({ appearance: 'success', text: 'Guideword created the PSSR checklist. Gate status is up to date.' });
+            await load();
+          }
+        } else if (res.reviewedAt && res.reviewedAt !== w.baseline) {
+          if (pssrChanged) {
+            setWaiting(null);
+            setFlash({ appearance: 'success', text: 'Guideword saved the safety review and the PSSR checklist.' });
+          } else {
+            setWaiting({ ...w, phase: 'pssr', started: Date.now(), timedOut: false });
+            setFlash({ appearance: 'success', text: 'Guideword saved the safety review.' });
+          }
           await load();
         }
       } catch {
         // keep polling until the time limit
       }
-    }, POLL_MS);
+    }, following ? PSSR_POLL_MS : POLL_MS);
     return () => clearInterval(timer);
   }, [waiting, load]);
 
@@ -879,7 +930,7 @@ const App = () => {
   const runReview = () => {
     setFlash(null);
     const baseline = data?.reviewedAt ?? null;
-    setWaiting({ baseline, started: Date.now(), timedOut: false });
+    setWaiting({ phase: 'review', baseline, pssrBaseline: data?.pssrUpdatedAt ?? null, started: Date.now(), timedOut: false });
     invoke('panelReviewRequested', { baseline }).catch(() => {});
     openRovo(`Review MOC ${data?.issueKey || issueKey}`, () => setWaiting(null));
   };
@@ -1013,7 +1064,14 @@ const App = () => {
   }
 
   const waitingBlock = waiting ? (
-    waiting.timedOut ? (
+    waiting.phase === 'pssr' ? (
+      <SectionMessage appearance="discovery" title="Review saved. Waiting for the PSSR checklist…">
+        <Inline space="space.100" alignBlock="center">
+          <Spinner size="small" label="Waiting for PSSR items" />
+          <Text>Confirm Create PSSR items in Rovo chat. The PSSR list and the gate status below update by themselves.</Text>
+        </Inline>
+      </SectionMessage>
+    ) : waiting.timedOut ? (
       <SectionMessage appearance="information" title="No review saved yet">
         <Text>
           Guideword has not saved a review in the last 2 minutes. In Rovo chat, confirm the save when Guideword asks, then press
@@ -1031,7 +1089,7 @@ const App = () => {
   ) : null;
 
   const rerunButton = (label, appearance) => (
-    <Button appearance={appearance} onClick={runReview} isDisabled={rovoOn === false || (waiting && !waiting.timedOut)}>
+    <Button appearance={appearance} onClick={runReview} isDisabled={rovoOn === false || (waiting && waiting.phase !== 'pssr' && !waiting.timedOut)}>
       {label}
     </Button>
   );
@@ -1100,7 +1158,17 @@ const App = () => {
       {header}
       {banners}
       <TemporaryBanner temporary={data.temporary} />
-      {r.intakeChangedAt && (
+      {r.stale && (
+        <SectionMessage appearance="error" title="Edited after review: approvals cleared">
+          <Stack space="space.100">
+            <Text>
+              {`The summary or description of this change was edited after the safety review${r.staleAt ? ` (${when(r.staleAt)})` : ''}. The people who signed approved an earlier version, so all sign-offs were cleared and Jira blocks Start implementation and Done. Run the AI safety review again, then sign again.`}
+            </Text>
+            <Inline>{rerunButton('Run AI safety review again', 'primary')}</Inline>
+          </Stack>
+        </SectionMessage>
+      )}
+      {r.intakeChangedAt && !r.stale && (
         <SectionMessage appearance="warning" title="The intake changed after this review">
           <Stack space="space.100">
             <Text>This review may be out of date and sign-offs are paused. Run the AI safety review again.</Text>
@@ -1113,14 +1181,14 @@ const App = () => {
       <RiskSection data={data} />
       <HazardsSection hazards={r.hazards} />
       <SignOffsSection data={data} onSign={(row) => { setSignError(null); setSignRow(row); }} signing={signing} />
-      <PssrSection pssr={data.pssr} error={data.subtasksError} />
+      <PssrSection pssr={data.pssr} error={data.subtasksError} missing={data.gate?.pssrMissing} />
       <GatesSection gate={data.gate} />
       {rovoOn === false && <RovoUnavailable />}
       <Inline space="space.100" shouldWrap>
         <Button appearance="discovery" onClick={askGuideword} isDisabled={rovoOn === false}>
           Ask Guideword about this change
         </Button>
-        {!r.intakeChangedAt && rerunButton('Run the review again', 'subtle')}
+        {!r.intakeChangedAt && !r.stale && rerunButton('Run the review again', 'subtle')}
       </Inline>
       <SignModal row={signRow} data={data} onConfirm={confirmSign} onClose={() => !signing && setSignRow(null)} busy={!!signing} error={signError} />
     </Stack>

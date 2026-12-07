@@ -23,12 +23,12 @@ export const roleName = (r) => ROLE_NAMES[r] ?? r;
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 
 /**
- * buildReview({ previous, intake, tags, severity, likelihood, hazards, summary, floor, accountId, now })
+ * buildReview({ previous, intake, tags, severity, likelihood, hazards, summary, floor, accountId, scopeHash, now })
  *  previous: current property value or null
  *  intake:   ctx.intake (used only when the property has no intake yet; human intake is never overwritten)
  *  floor:    ruleFloor() result { floor, reasons }
  */
-export function buildReview({ previous, intake, tags, severity, likelihood, hazards, summary, floor, accountId, now = new Date() }) {
+export function buildReview({ previous, intake, tags, severity, likelihood, hazards, summary, floor, accountId, scopeHash = null, now = new Date() }) {
   const prev = obj(previous) ?? {};
   const prevReview = obj(prev.review) ?? {};
   const s = score(severity, likelihood);
@@ -63,6 +63,9 @@ export function buildReview({ previous, intake, tags, severity, likelihood, haza
       reviewedBy: accountId ?? null,
       reviewCount: (Number.isInteger(prevReview.reviewCount) ? prevReview.reviewCount : 0) + 1,
       commentId: typeof prevReview.commentId === 'string' ? prevReview.commentId : null,
+      // Summary + description fingerprint at review time; a later edit marks the review stale.
+      scopeHash: typeof scopeHash === 'string' ? scopeHash : null,
+      stale: false,
     },
     riskLevel: final,
     requiredApprovals: required,

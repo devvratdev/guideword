@@ -115,8 +115,15 @@ describe('Plant Alpha demo MOCs (the live acceptance, offline)', () => {
     expect(r.floor).toBe('HIGH');
     expect(r.reasons).toEqual(['E-202, FCV-207 and C-201 are in the PSV-205 relief sizing basis']);
   });
-  it('MOC-2 → LOW floor (the AI must judge the seal change)', () => {
-    expect(run(moc2).floor).toBe('LOW');
+  it('MOC-2 → MEDIUM floor: a not-in-kind seal (J-11), and only P-204A/B are tags (J-10)', () => {
+    const r = run(moc2);
+    expect(r.floor).toBe('MEDIUM');
+    expect(r.reasons).toEqual(['Equipment change that is not a replacement in kind (different model, material or rating)']);
+  });
+  it('EQUIPMENT (not in kind) alone → at least MEDIUM; other rules still raise it', () => {
+    expect(ruleFloor({ changeType: 'EQUIPMENT', tags: ['P-204A'], text: 'new seal' }).floor).toBe('MEDIUM');
+    expect(ruleFloor({ changeType: 'EQUIPMENT', tags: ['PSV-205'], text: 'new valve' }).floor).toBe('HIGH');
+    expect(ruleFloor({ changeType: 'PROCEDURE', tags: ['P-204A'], text: 'new seal' }).floor).toBe('LOW');
   });
   it('MOC-3 → HIGH (temporary + bypass around FCV-207 is in the relief basis)', () => {
     const r = run(moc3);
