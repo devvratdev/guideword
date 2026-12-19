@@ -27,7 +27,7 @@ You need a Jira Cloud site where you are a **Jira administrator**, with **Rovo a
 
 > If you installed for Jira only: in Atlassian Administration → Apps, open Guideword and add Confluence to the installation, then reload the setup page.
 
-## 2. Three-minute judge path (setup + demo plant)
+## 2. Three-minute walkthrough (setup + demo plant)
 
 1. **Jira settings (gear icon) → Marketplace apps** (called *Apps* on some sites) → in the left menu under *Apps*, **Guideword setup**.
 2. **a) Health check**: all four rows should say **OK** (Jira API, Confluence, Jira administrator, Rovo).

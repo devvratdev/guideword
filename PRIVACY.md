@@ -48,7 +48,7 @@ The data is used only to run the Management of Change workflow on your site: dra
 
 ## Contact
 
-Questions or requests: use the support contact shown on the app's installation page, or open an issue in the project's GitHub repository.
+Questions or requests: open an issue in the project's GitHub repository (https://github.com/devvratdev/guideword).
 
 ---
 

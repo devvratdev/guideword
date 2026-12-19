@@ -2,7 +2,7 @@
 
 ## Reporting a problem
 
-Please do not put exploit details in a public issue. Open a GitHub issue that only says you have a security report, or use the support contact shown on the app's installation page, and we will arrange a private channel.
+Please do not put exploit details in a public issue. Open a GitHub issue in this repository that only says you have a security report, and the maintainer will arrange a private channel.
 
 ## Design summary
 

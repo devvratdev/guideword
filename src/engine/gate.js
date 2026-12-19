@@ -30,7 +30,7 @@
  * directly; without it an MOC with no review (and so no PSSR items) could skip both gates.
  *
  * Expensive operations (limit 10): properties (1), labels (1, constant over lists),
- * subtasks (1); gate-pssr also reads properties (1). Measured on the live site with expand=meta.complexity (see PROGRESS.md).
+ * subtasks (1); gate-pssr also reads properties (1). Measured on the live site with expand=meta.complexity.
  *
  * Subtasks use the Jira expression shape { key, labels: [], status: { category: { key } } }.
  * normalizeSubtask() converts a REST issue ({ key, fields: { labels, status: { statusCategory } } }).
