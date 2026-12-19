@@ -4,6 +4,8 @@ Guideword turns a Jira work item into a process-safety **Management of Change (M
 
 Built on Atlassian Forge (UI Kit, Node runtime) for Codegeist 2026 · Apps for Specialized Industries. All plant data is fictional (Plant Alpha, Unit 200).
 
+> **Not a certified safety system.** Guideword is a hackathon prototype. Its AI review is a draft that qualified people must check; it is not engineering advice, not a substitute for a HAZOP, PHA or relief-system study, and not certified for use under OSHA PSM, IEC 61511 or any other regulation. Do not rely on it to operate a real plant. See [Disclaimer](#9-disclaimer-and-trademarks).
+
 ![Guideword safety review panel: 5x5 risk matrix, AI rating versus rule floor, final risk](submission/screenshots/02-moc1-risk-matrix.png)
 
 | | |
@@ -101,6 +103,7 @@ The single source of truth is the Jira issue property `guideword` (schema versio
 - **No external egress.** The app calls only Jira and Confluence REST APIs on your own site (no `permissions.external`). No Forge LLM: all AI runs in Rovo with your site's Rovo settings.
 - **Preview modules.** `jira:workflowValidator`, `rovo:skill` and `rovo:mcp` are Forge **Preview** modules, and their behaviour may change. The `rovo:mcp` tools are deployed but were not exercised from an external MCP client in our testing, because Rovo Studio / MCP exposure needs extra site-admin settings.
 - **Fictional data.** Plant Alpha, Unit 200, its tags, numbers, SOPs, HAZOP and incidents are invented for the demo. Guideword's review is a **draft for qualified people**, not an engineering approval.
+- **Confluence is read as the app.** The context engine and the panel's relief-basis check search Confluence with the app's own permissions, limited to the knowledge space chosen in *Targets*. Anyone who can open an MOC can therefore see titles and short excerpts of pages from that space, even pages restricted from them. Use a space whose content every MOC user may read.
 - **Sign-offs live in a Jira issue property.** Jira lets anyone with *Edit work item* permission write issue properties through the REST API, so a determined user could alter the stored sign-offs outside Guideword. Each sign-off also leaves an audit comment written as the signer. A production version would move approvals to app-owned storage.
 - **Requester = reporter.** Guideword pins the reporter when the MOC is created, so changing the Reporter field later doesn't make the requester an allowed signer.
 - **Concurrency.** Two people signing at the same moment can overwrite each other: issue properties have no version check. The second signer then sees the role as unsigned and signs again. Calling *create-pssr-items* twice at the same instant can create duplicates; sequential calls are deduplicated.
@@ -138,3 +141,11 @@ Pure, unit-tested logic lives in `src/engine/` (tags, risk, rules, gate, scope, 
 ## 8. Privacy and licence
 
 Guideword stores data only on your own Atlassian site (issue property, comments, Forge storage) and makes no outbound calls. See [PRIVACY.md](PRIVACY.md). Code is released under the [MIT licence](LICENSE).
+
+Third-party software: the Forge SDK packages (`@forge/*`) are licensed by Atlassian under the [Atlassian Developer Terms](https://developer.atlassian.com/platform/marketplace/atlassian-developer-terms/); the other dependencies use MIT, Apache-2.0, BSD, ISC, BlueOak-1.0.0, 0BSD or Python-2.0 licences. None of them is copied into this repository; `npm install` fetches them. Security notes and known dependency advisories: [SECURITY.md](SECURITY.md).
+
+## 9. Disclaimer and trademarks
+
+- Guideword is provided "as is", without warranty of any kind (see [LICENSE](LICENSE)). It supports, and never replaces, the judgment of qualified process-safety engineers and a plant's own MOC procedure.
+- Regulatory references (OSHA 29 CFR 1910.119, OSHA 3918-08) and the Flixborough summary are cited from public sources with attribution; the HAZOP guidewords and ISA-5.1-style tag prefixes are used as common industry terms. Plant Alpha and every tag, number and document in the demo are fictional.
+- Atlassian, Jira, Confluence, Rovo and Forge are trademarks of Atlassian. Guideword is an independent project built for the Atlassian Codegeist hackathon and is not affiliated with, sponsored by or endorsed by Atlassian. Screenshots show the Atlassian user interface with fictional demo data.
