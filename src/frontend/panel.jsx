@@ -394,6 +394,7 @@ const IntakeForm = ({ data, onSaved, onCancel }) => {
             value={expiry || undefined}
             minDate={today}
             maxDate={maxDay}
+            dateFormat="YYYY-MM-DD"
             isInvalid={!!errors.temporaryExpiry}
             placeholder={`On or before ${maxDay}`}
             onChange={(v) => setExpiry(v || '')}

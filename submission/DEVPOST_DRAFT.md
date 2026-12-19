@@ -168,7 +168,7 @@ The MCP tools are the same Forge action handlers the Rovo agent uses, so an MCP 
 
 ## Testing instructions for judges
 
-Requirements: a Jira Cloud site where you are a **Jira administrator**, with **Rovo active**, plus Confluence on the same site (strongly recommended). You also need one **company-managed** Jira project; any business template works, for example *Task tracking*. **Rovo is required for the AI review steps** (Run AI safety review, saving the review, creating PSSR items). Without Rovo, setup, the demo plant, rule floors, sign-offs, the register and the validators still work. The setup page's health check tells you.
+Requirements: a Jira Cloud site where you are a **Jira administrator**, with **Rovo active**, plus Confluence on the same site (strongly recommended). You also need one **company-managed** Jira project; any business template works, for example *Task tracking*. **Rovo is required for the AI review steps** (Run AI safety review, saving the review, creating PSSR items). Sign-offs and the PSSR checklist start from a saved review, so they need Rovo too. Without Rovo you can still test setup, the demo plant, intake, rule floors, the register and the validators blocking. The setup page's health check tells you.
 
 **Install**
 1. Open the installation link above.

@@ -4,13 +4,20 @@ Guideword turns a Jira work item into a process-safety **Management of Change (M
 
 Built on Atlassian Forge (UI Kit, Node runtime) for Codegeist 2026 · Apps for Specialized Industries. All plant data is fictional (Plant Alpha, Unit 200).
 
+![Guideword safety review panel: 5x5 risk matrix, AI rating versus rule floor, final risk](submission/screenshots/02-moc1-risk-matrix.png)
+
+| | |
+| --- | --- |
+| ![Cited hazards, sign-offs and gates](submission/screenshots/03-moc1-hazards-gates.png) | ![Jira refuses the transition: missing sign-offs](submission/screenshots/04-validator-block.png) |
+| ![MOC Register with an overdue temporary change](submission/screenshots/05-moc-register.png) | ![Setup page health check](submission/screenshots/01-setup-health.png) |
+
 ---
 
 ## 1. Install
 
 You need a Jira Cloud site where you are a **Jira administrator**, with **Rovo active** (the setup page's health check tells you). Confluence on the same site is strongly recommended. You also need one **company-managed** Jira project; if the site has none, create one first (any business template, for example *Task tracking*). The setup page lists each project with its style.
 
-> A brand-new free developer site may not include Rovo yet. In Atlassian Administration → **Apps**, Rovo agents come with some plans (for example the Teamwork Collection). Everything except the AI review works without Rovo.
+> **Rovo is required for the full flow.** Sign-offs, the PSSR checklist and passing the gates all start from a saved AI review, so without Rovo you can test setup, the demo plant, intake, rule floors, the register and the validators *blocking*, but not sign-offs or PSSR. A brand-new free developer site may not include Rovo yet: in Atlassian Administration → **Apps**, Rovo agents come with some plans (for example the Teamwork Collection).
 
 1. Open the **installation link** from our submission.
 2. Choose your site, select **Jira**, and also select **Confluence** when it is offered. Confluence is optional for the app, but the demo plant and the cited plant documents need it.
@@ -69,17 +76,18 @@ The same steps are on the setup page under **f) Validator setup guide**.
 The single source of truth is the Jira issue property `guideword` (schema version 1). Settings live in Forge storage (KVS).
 
 **Safety design**
-- **Final risk = max(AI level, rule floor).** Floors come from fixed rules: relief devices and equipment named in a relief sizing basis, trips and interlocks (HIGH); temporary changes, alarms and chemical or material changes (at least MEDIUM). They can only raise the risk, so injected text cannot lower it.
+- **Final risk = max(AI level, rule floor).** Floors come from fixed rules: relief devices and equipment named in a relief sizing basis, trips and interlocks (HIGH); temporary changes, alarms, chemical or material changes and equipment that is not a replacement in kind (at least MEDIUM). They can only raise the risk, so injected text cannot lower it.
 - The server **re-gathers the context** when saving a review. It never trusts the agent for the floor or for citations; a hazard whose source is not a fetched page is saved as *engineering judgment*.
 - **The AI never signs.** Sign-offs happen only in the panel, by people, with an audit comment from the signer. The requester cannot sign their own change (outside demo mode), and a role can be signed only by the person mapped to it.
-- If the risk rises on a re-review, earlier sign-offs are cleared. Changing the intake after a review also clears them.
+- If the risk rises on a re-review, earlier sign-offs are cleared. Changing the intake after a review also clears them, and so does editing the summary or description: the review is marked stale and the authorization gate blocks until it is run again.
+- The PSSR gate counts the subtasks Guideword created by key as well as by the `pssr` label, so removing a label never opens *Done*.
 - Identity always comes from the Forge invocation context, never from action inputs or browser payloads. Every setup resolver checks the **Administer Jira** permission on the server.
 
 ## 5. Troubleshooting
 
 | Symptom | Fix |
 | --- | --- |
-| Health check: **Rovo available — Fix needed**, or the panel says *Rovo is not available* | Rovo is not active on the site. In Atlassian Administration → **Apps**, check that your plan includes Rovo (on some plans it comes with the Teamwork Collection) and that it is not blocked under **AI and Rovo → Access**, then reload. The intake, sign-offs, register and validators still work without Rovo; only the AI review needs it. |
+| Health check: **Rovo available — Fix needed**, or the panel says *Rovo is not available* | Rovo is not active on the site. In Atlassian Administration → **Apps**, check that your plan includes Rovo (on some plans it comes with the Teamwork Collection) and that it is not blocked under **AI and Rovo → Access**, then reload. Without Rovo you can still use setup, the demo plant, intake, rule floors, the register and the validators (they block until a review exists). Sign-offs and the PSSR checklist need a saved review, so they need Rovo. |
 | Review cites no plant pages right after **Load demo plant** | Not expected any more: Confluence search can take minutes to index new pages, so Guideword reads its own demo pages directly until it does. **g) Context check** shows what the review will see. |
 | Health check: **Confluence — Fix needed**, or *Confluence is not reachable* in the panel | Confluence isn't on the Guideword installation. Add it (see section 1). Without Confluence you can still save a Jira project in Targets; reviews then cite only *engineering judgment*, and the demo plant can't be loaded. |
 | **Load demo plant** is disabled | Save both a Jira project and a Confluence space in **b) Targets**. |
@@ -110,4 +118,23 @@ forge deploy -e development
 forge install --upgrade   # only after manifest changes
 ```
 
-Pure, unit-tested logic lives in `src/engine/` (tags, risk, rules, gate, validate, watchdog). `tests/engine/gate.test.js` runs both validator Jira expressions from `manifest.yml` against the JavaScript mirror in 380 cases, so the panel, the agent and Jira always agree.
+Pure, unit-tested logic lives in `src/engine/` (tags, risk, rules, gate, scope, validate, watchdog). `tests/engine/gate.test.js` runs both validator Jira expressions from `manifest.yml` against the JavaScript mirror in 380 cases, so the panel, the agent and Jira always agree.
+
+### Repository layout
+
+| Path | What it holds |
+| --- | --- |
+| `manifest.yml` | Forge modules, scopes, the two validator Jira expressions |
+| `src/engine/` | Pure logic: tags, risk, rule floors, gate mirror, scope hash, hazard validation, watchdog |
+| `src/context/` | Context engine: Confluence CQL + page reads, related MOCs, ranking, size caps |
+| `src/actions/` | The five Rovo actions |
+| `src/resolvers/`, `src/frontend/` | UI Kit panel, MOC Register and setup page with their resolvers |
+| `src/triggers/` | Daily watchdog, PSSR subtask trigger, scope-change trigger |
+| `src/demo/` | Fictional Plant Alpha dataset and the batched demo loader |
+| `src/agent/prompt.txt`, `skills/moc-safety-review/` | Agent prompt and the `rovo:skill` review playbook |
+| `tests/` | Vitest suites, including the validator parity tests |
+| `submission/` | Screenshots, video shot list (`VIDEO_SHOT_LIST.md`), title cards, Devpost draft |
+
+## 8. Privacy and licence
+
+Guideword stores data only on your own Atlassian site (issue property, comments, Forge storage) and makes no outbound calls. See [PRIVACY.md](PRIVACY.md). Code is released under the [MIT licence](LICENSE).

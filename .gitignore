@@ -21,3 +21,6 @@ npm-debug.log*
 Thumbs.db
 .idea/
 .vscode/
+
+# Internal review notes (not for the public repo)
+submission/JUDGE_AUDIT.md
