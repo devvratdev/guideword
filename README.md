@@ -80,10 +80,10 @@ The single source of truth is the Jira issue property `guideword` (schema versio
 **Safety design**
 - **Final risk = max(AI level, rule floor).** Floors come from fixed rules: relief devices and equipment named in a relief sizing basis, trips and interlocks (HIGH); temporary changes, alarms, chemical or material changes and equipment that is not a replacement in kind (at least MEDIUM). They can only raise the risk, so injected text cannot lower it.
 - The server **re-gathers the context** when saving a review. It never trusts the agent for the floor or for citations; a hazard whose source is not a fetched page is saved as *engineering judgment*.
-- **The AI never signs.** Sign-offs happen only in the panel, by people, with an audit comment from the signer. The requester cannot sign their own change (outside demo mode), and a role can be signed only by the person mapped to it.
+- **The AI never signs.** Sign-offs happen only in the panel, by people, with an audit comment from the signer. Outside demo mode, the requester cannot sign their own change and a role can be signed only by the person mapped to it in the role map.
 - If the risk rises on a re-review, earlier sign-offs are cleared. Changing the intake after a review also clears them, and so does editing the summary or description: the review is marked stale and the authorization gate blocks until it is run again.
 - The PSSR gate counts the subtasks Guideword created by key as well as by the `pssr` label, so removing a label never opens *Done*.
-- Identity always comes from the Forge invocation context, never from action inputs or browser payloads. Every setup resolver checks the **Administer Jira** permission on the server.
+- Identity always comes from the Forge invocation context, never from action inputs or browser payloads. Every setup resolver except the read-only health check verifies the **Administer Jira** permission on the server.
 
 ## 5. Troubleshooting
 
@@ -103,7 +103,7 @@ The single source of truth is the Jira issue property `guideword` (schema versio
 - **No external egress.** The app calls only Jira and Confluence REST APIs on your own site (no `permissions.external`). No Forge LLM: all AI runs in Rovo with your site's Rovo settings.
 - **Preview modules.** `jira:workflowValidator`, `rovo:skill` and `rovo:mcp` are Forge **Preview** modules, and their behaviour may change. The `rovo:mcp` tools are deployed but were not exercised from an external MCP client in our testing, because Rovo Studio / MCP exposure needs extra site-admin settings.
 - **Fictional data.** Plant Alpha, Unit 200, its tags, numbers, SOPs, HAZOP and incidents are invented for the demo. Guideword's review is a **draft for qualified people**, not an engineering approval.
-- **Confluence is read as the app.** The context engine and the panel's relief-basis check search Confluence with the app's own permissions, limited to the knowledge space chosen in *Targets*. Anyone who can open an MOC can therefore see titles and short excerpts of pages from that space, even pages restricted from them. Use a space whose content every MOC user may read.
+- **Confluence is read as the app.** The context engine and the panel's relief-basis check search Confluence with the app's own permissions, limited to the knowledge space chosen in *Targets* (every space the app can see if none is chosen). Anyone who can open an MOC can therefore see titles and short excerpts of pages from that space, in the panel and through the Rovo agent, even pages restricted from them. Choose a knowledge space whose content every MOC user may read.
 - **Sign-offs live in a Jira issue property.** Jira lets anyone with *Edit work item* permission write issue properties through the REST API, so a determined user could alter the stored sign-offs outside Guideword. Each sign-off also leaves an audit comment written as the signer. A production version would move approvals to app-owned storage.
 - **Requester = reporter.** Guideword pins the reporter when the MOC is created, so changing the Reporter field later doesn't make the requester an allowed signer.
 - **Concurrency.** Two people signing at the same moment can overwrite each other: issue properties have no version check. The second signer then sees the role as unsigned and signs again. Calling *create-pssr-items* twice at the same instant can create duplicates; sequential calls are deduplicated.
@@ -142,10 +142,10 @@ Pure, unit-tested logic lives in `src/engine/` (tags, risk, rules, gate, scope, 
 
 Guideword stores data only on your own Atlassian site (issue property, comments, Forge storage) and makes no outbound calls. See [PRIVACY.md](PRIVACY.md). Code is released under the [MIT licence](LICENSE).
 
-Third-party software: the Forge SDK packages (`@forge/*`) are licensed by Atlassian under the [Atlassian Developer Terms](https://developer.atlassian.com/platform/marketplace/atlassian-developer-terms/); the other dependencies use MIT, Apache-2.0, BSD, ISC, BlueOak-1.0.0, 0BSD or Python-2.0 licences. None of them is copied into this repository; `npm install` fetches them. Security notes and known dependency advisories: [SECURITY.md](SECURITY.md).
+Third-party software: the Forge SDK packages (`@forge/*`) are licensed by Atlassian under the [Atlassian Developer Terms](https://developer.atlassian.com/platform/marketplace/atlassian-developer-terms/); the other runtime and development dependencies use MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, BlueOak-1.0.0, 0BSD, CC0-1.0 or Python-2.0 licences. None of them is copied into this repository; `npm install` fetches them. Security notes and known dependency advisories: [SECURITY.md](SECURITY.md).
 
 ## 9. Disclaimer and trademarks
 
 - Guideword is provided "as is", without warranty of any kind (see [LICENSE](LICENSE)). It supports, and never replaces, the judgment of qualified process-safety engineers and a plant's own MOC procedure.
 - Regulatory references (OSHA 29 CFR 1910.119, OSHA 3918-08) and the Flixborough summary are cited from public sources with attribution; the HAZOP guidewords and ISA-5.1-style tag prefixes are used as common industry terms. Plant Alpha and every tag, number and document in the demo are fictional.
-- Atlassian, Jira, Confluence, Rovo and Forge are trademarks of Atlassian. Guideword is an independent project built for the Atlassian Codegeist hackathon and is not affiliated with, sponsored by or endorsed by Atlassian. Screenshots show the Atlassian user interface with fictional demo data.
+- Atlassian, Jira, Confluence, Rovo and Forge are trademarks of Atlassian. Guideword is an independent project built for the Atlassian Codegeist hackathon and is not affiliated with, sponsored by or endorsed by Atlassian. Screenshots show the Atlassian user interface with fictional demo data and the author's own test account.
