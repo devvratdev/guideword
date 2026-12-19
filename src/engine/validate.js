@@ -34,7 +34,7 @@ export const LIMITS = Object.freeze({
 const REQUIRED = ['guideword', 'parameter', 'cause', 'consequence', 'safeguards', 'sourceTitle', 'sourceUrl'];
 
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F​-‏‪-‮⁦-⁩]/g;
+const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 export const byteLength = (value) =>
   new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value) ?? '').length;

@@ -22,8 +22,8 @@ Thumbs.db
 .idea/
 .vscode/
 
-# Internal review notes (not for the public repo)
-submission/JUDGE_AUDIT.md
+# Hackathon submission material and internal review notes (kept privately, not in the public repo)
+submission/
 
 # AI assistant / local tooling files (never in the public repo)
 CLAUDE.md

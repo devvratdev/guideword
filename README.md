@@ -6,12 +6,12 @@ Built on Atlassian Forge (UI Kit, Node runtime) for Codegeist 2026 · Apps for S
 
 > **Not a certified safety system.** Guideword is a hackathon prototype. Its AI review is a draft that qualified people must check; it is not engineering advice, not a substitute for a HAZOP, PHA or relief-system study, and not certified for use under OSHA PSM, IEC 61511 or any other regulation. Do not rely on it to operate a real plant. See [Disclaimer](#9-disclaimer-and-trademarks).
 
-![Guideword safety review panel: 5x5 risk matrix, AI rating versus rule floor, final risk](submission/screenshots/02-moc1-risk-matrix.png)
+![Guideword safety review panel: 5x5 risk matrix, AI rating versus rule floor, final risk](docs/screenshots/02-moc1-risk-matrix.png)
 
 | | |
 | --- | --- |
-| ![Cited hazards, sign-offs and gates](submission/screenshots/03-moc1-hazards-gates.png) | ![Jira refuses the transition: missing sign-offs](submission/screenshots/04-validator-block.png) |
-| ![MOC Register with an overdue temporary change](submission/screenshots/05-moc-register.png) | ![Setup page health check](submission/screenshots/01-setup-health.png) |
+| ![Cited hazards, sign-offs and gates](docs/screenshots/03-moc1-hazards-gates.png) | ![Jira refuses the transition: missing sign-offs](docs/screenshots/04-validator-block.png) |
+| ![MOC Register with an overdue temporary change](docs/screenshots/05-moc-register.png) | ![Setup page health check](docs/screenshots/01-setup-health.png) |
 
 ---
 
@@ -155,7 +155,7 @@ Pure, unit-tested logic lives in `src/engine/` (tags, risk, rules, gate, scope, 
 | `src/demo/` | Fictional Plant Alpha dataset and the batched demo loader |
 | `src/agent/prompt.txt`, `skills/moc-safety-review/` | Agent prompt and the `rovo:skill` review playbook |
 | `tests/` | Vitest suites, including the validator parity tests |
-| `submission/` | Screenshots, video shot list (`VIDEO_SHOT_LIST.md`), title cards, Devpost draft |
+| `docs/screenshots/` | Screenshots used in this README |
 
 ## 8. Privacy and licence
 
