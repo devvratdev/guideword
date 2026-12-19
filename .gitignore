@@ -24,3 +24,10 @@ Thumbs.db
 
 # Internal review notes (not for the public repo)
 submission/JUDGE_AUDIT.md
+
+# AI assistant / local tooling files (never in the public repo)
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+AGENTS.md
+.mcp.json
