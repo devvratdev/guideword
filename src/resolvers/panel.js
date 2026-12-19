@@ -17,6 +17,7 @@ import {
   checkSignOff,
   detectTags,
   initialProperty,
+  safeIntakeTags,
   validateIntake,
   validateProperty,
 } from './panelModel.js';
@@ -242,7 +243,8 @@ async function loadState(issueKey, accountId) {
   const isMoc = read.issue.labels.includes(MOC_LABEL);
   const validity = validateProperty(read.property);
   const reviewed = validity.ok && read.property?.review != null;
-  const intakeTags = Array.isArray(read.property?.intake?.equipmentTags) ? read.property.intake.equipmentTags : [];
+  // Only well-formed tags: these go into a Confluence CQL query that runs as the app.
+  const intakeTags = safeIntakeTags(read.property);
   const tags = [...new Set([...intakeTags, ...detectTags(read.issue.summary, read.issue.descriptionText, read.issue.projectKey)])];
   const wantRelief = isMoc && validity.ok && !reviewed;
 

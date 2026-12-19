@@ -73,6 +73,16 @@ export function detectTags(summary, description, projectKey) {
   }).slice(0, MAX_INTAKE_TAGS);
 }
 
+/**
+ * Intake tags from the stored property, keeping only well-formed tags (uppercased). The property
+ * can be written by anyone with Edit permission through the REST API, so a stored tag must never
+ * reach a CQL/JQL query unchecked.
+ */
+export function safeIntakeTags(property) {
+  const list = property?.intake?.equipmentTags;
+  return Array.isArray(list) ? list.filter((t) => isTag(t)).map((t) => t.toUpperCase()).slice(0, MAX_INTAKE_TAGS) : [];
+}
+
 // ---------------------------------------------------------------------------
 // Intake
 // ---------------------------------------------------------------------------

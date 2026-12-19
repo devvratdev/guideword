@@ -11,6 +11,7 @@ import {
   initialProperty,
   intakeComplete,
   normalizeChangeType,
+  safeIntakeTags,
   temporaryInfo,
   validateIntake,
   validateProperty,
@@ -470,5 +471,19 @@ describe('buildPanelState', () => {
   it('notes when the rule floor raised the AI level', () => {
     const p = reviewed({ review: { ...reviewed().review, severity: 2, likelihood: 2, score: 4, aiRiskLevel: 'LOW' } });
     expect(buildPanelState({ issue: issue(), property: p, today: TODAY }).review.floorRaised).toBe(true);
+  });
+});
+
+describe('safeIntakeTags (stored tags reach a CQL query run as the app)', () => {
+  it('keeps well-formed tags, uppercased', () => {
+    expect(safeIntakeTags({ intake: { equipmentTags: ['C-201', 'psv-205'] } })).toEqual(['C-201', 'PSV-205']);
+  });
+  it('drops CQL-injection strings and non-strings written through the REST API', () => {
+    const property = { intake: { equipmentTags: ['C-201\") OR (type = page', 'X" OR space = "HR', 42, null, { a: 1 }, 'E-202'] } };
+    expect(safeIntakeTags(property)).toEqual(['E-202']);
+  });
+  it('returns [] for a missing or malformed intake', () => {
+    expect(safeIntakeTags(null)).toEqual([]);
+    expect(safeIntakeTags({ intake: { equipmentTags: 'C-201' } })).toEqual([]);
   });
 });
