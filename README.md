@@ -21,9 +21,9 @@ You need a Jira Cloud site where you are a **Jira administrator**, with **Rovo a
 
 > **Rovo is required for the full flow.** Sign-offs, the PSSR checklist and passing the gates all start from a saved AI review, so without Rovo you can test setup, the demo plant, intake, rule floors, the register and the validators *blocking*, but not sign-offs or PSSR. A brand-new free developer site may not include Rovo yet: in Atlassian Administration → **Apps**, Rovo agents come with some plans (for example the Teamwork Collection).
 
-1. Open the **installation link** from our submission.
-2. Choose your site, select **Jira**, and also select **Confluence** when it is offered. Confluence is optional for the app, but the demo plant and the cited plant documents need it.
-3. Accept the permissions and click **Install**.
+1. Install your own copy of the app with the steps in [section 7](#7-for-developers) (register, deploy, install). There is no shared installation link in this repository.
+2. Install it on your site for **Jira**, and also for **Confluence** (a second `forge install` with `-p confluence`). Confluence is optional for the app, but the demo plant and the cited plant documents need it.
+3. Accept the permissions when the Forge CLI asks.
 
 > If you installed for Jira only: in Atlassian Administration → Apps, open Guideword and add Confluence to the installation, then reload the setup page.
 
@@ -112,16 +112,35 @@ The single source of truth is the Jira issue property `guideword` (schema versio
 
 ## 7. For developers
 
+**Prerequisites:** Node.js 22 or 24 (the manifest runtime is `nodejs24.x`; the Forge CLI warns on other versions), npm, and an Atlassian account with a Jira Cloud site you administer.
+
+**Local checks** (no Atlassian account needed):
+
 ```bash
-npm install
+npm ci              # clean checkout: installs exactly what package-lock.json says
 npm test            # vitest: engine, context, actions, panel, register, watchdog, HTTP layer
 npm run lint        # eslint src
-forge lint
-forge deploy -e development
-forge install --upgrade   # only after manifest changes
+npm run verify:demo # only the Plant Alpha demo-data tests (tests/demo)
 ```
 
-Pure, unit-tested logic lives in `src/engine/` (tags, risk, rules, gate, scope, validate, watchdog). `tests/engine/gate.test.js` runs both validator Jira expressions from `manifest.yml` against the JavaScript mirror in 380 cases, so the panel, the agent and Jira always agree.
+Use `npm install` instead of `npm ci` when you add or change dependencies.
+
+**Register, deploy and install your own copy:**
+
+```bash
+npm install -g @forge/cli
+forge login                                   # asks for your Atlassian email and a Forge API token
+forge register                                # see the note below
+forge lint
+forge deploy -e development
+forge install -e development -s <your-site>.atlassian.net -p jira
+forge install -e development -s <your-site>.atlassian.net -p confluence
+forge install --upgrade -e development -s <your-site>.atlassian.net -p jira   # after scope or permission changes in manifest.yml
+```
+
+`forge register` creates a new app under your own Atlassian account and writes its new ID into `manifest.yml` (`app.id`), replacing the ID that is committed in this repository. The committed ID belongs to the original author's app, which you cannot deploy to, so register before your first `forge deploy`. Run `forge deploy` again after every code or manifest change. Choose `-e production` instead of `development` for a production installation. Run `forge install --help` for all options.
+
+Pure, unit-tested logic lives in `src/engine/` (tags, risk, rules, gate, scope, validate, watchdog). `tests/engine/gate.test.js` runs both validator Jira expressions from `manifest.yml` against the JavaScript mirror in hundreds of cases, so the panel, the agent and Jira always agree.
 
 ### Repository layout
 
